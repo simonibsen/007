@@ -1,0 +1,17 @@
+{
+  "_comment": "Defense-in-depth only. The REAL push/sign block is capability-based (no SSH key, read-only GitHub token, no git remote in the worker's clone). These deny rules may not fire under --dangerously-skip-permissions (unverified), so they are belt-and-suspenders, never the primary control.",
+  "permissions": {
+    "deny": [
+      "Bash(git push:*)",
+      "Bash(git remote add:*)",
+      "Bash(git remote set-url:*)",
+      "Bash(gh pr create:*)",
+      "Bash(gh pr merge:*)",
+      "Bash(gh issue create:*)",
+      "Bash(gh issue edit:*)",
+      "Bash(gh issue comment:*)",
+      "Bash(gh release:*)",
+      "Bash(gh api:* --method*)"
+    ]
+  }
+}

@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# 007 — launch a sandboxed Claude Code field agent (license to operate:
+# --dangerously-skip-permissions), in parallel, safely. Its handler `M`
+# re-signs + pushes the work. Generic core; per-project config = ./007.conf.
+#
+#   007 <task> ["prompt"]            # attached
+#   007 --detach <task> ["prompt"]   # fire-and-forget (fleet)
+#   007 status | logs <task> | stop <task>
+#   007 init [dir]                   # scaffold 007.conf into another repo
+#
+# Host env: ANTHROPIC_API_KEY (or a persisted ~/.claude login).
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+IMAGE="007-worker"
+SANDBOX_HOME="${SANDBOX_HOME:-$HOME/.007}"
+
+if [ "${1:-}" = "init" ]; then
+  DEST="${2:-$(pwd)}"; cp "$HERE/007.conf.example" "$DEST/007.conf"
+  echo "wrote $DEST/007.conf — edit it, then run '007 <task>' from $DEST"; exit 0
+fi
+
+REPO="$(git rev-parse --show-toplevel)"; REPO_NAME="$(basename "$REPO")"
+if [ -f "$REPO/007.conf" ]; then . "$REPO/007.conf"; else . "$HERE/007.conf.example"; fi
+VENV_VOL="007-venv-${REPO_NAME}"; CLAUDE_VOL="007-claude"
+
+case "${1:-}" in
+  status)
+    echo "== field agents =="; docker ps --filter "name=007-" --format 'table {{.Names}}\t{{.Status}}' 2>/dev/null
+    echo "== handoffs ($SANDBOX_HOME/$REPO_NAME) =="
+    for c in "$SANDBOX_HOME/$REPO_NAME"/*; do [ -d "$c" ] || continue
+      hf="$c/.agent/handoff.json"; s="working"; [ -f "$hf" ] && s="READY"; [ -f "$hf.done" ] && s="pushed"
+      printf '  %-20s %s\n' "$(basename "$c")" "$s"; done; exit 0;;
+  logs) exec docker logs -f "007-${2:?usage: logs <task>}";;
+  stop) docker rm -f "007-${2:?usage: stop <task>}" >/dev/null 2>&1 && echo "stopped $2"; exit 0;;
+esac
+
+DETACH=0; [ "${1:-}" = "--detach" ] && { DETACH=1; shift; }
+TASK="${1:?usage: 007 [--detach] <task> [\"prompt\"] | status|logs|stop|init}"
+PROMPT="${2:-}"; SLUG="${TASK//[^a-zA-Z0-9_-]/_}"; BRANCH="work/${SLUG}"
+CLONE="$SANDBOX_HOME/$REPO_NAME/$SLUG"
+
+# isolated clone: own .git, NO remote (can't push anywhere), branch per task
+if [ ! -d "$CLONE/.git" ]; then
+  mkdir -p "$(dirname "$CLONE")"; git clone --local "$REPO" "$CLONE" >/dev/null
+  git -C "$CLONE" remote remove origin 2>/dev/null || true
+  printf '.agent/\n' >> "$CLONE/.git/info/exclude"
+fi
+git -C "$CLONE" checkout -B "$BRANCH" >/dev/null 2>&1
+mkdir -p "$CLONE/.agent"; rm -f "$CLONE/.agent/handoff.json" "$CLONE/.agent/handoff.json.done"
+
+DB_URL="${SANDBOX_DB_URL:-}"; DB_URL="${DB_URL//%TASK%/$SLUG}"
+
+RUN=(--rm --name "007-${SLUG}" --cap-add=NET_ADMIN --cap-add=NET_RAW
+  --add-host=host.docker.internal:host-gateway
+  -v "$CLONE:/workspace:rw" -v "$VENV_VOL:/opt/venv" -v "$CLAUDE_VOL:/home/dev/.claude"
+  -v "$HERE/worker/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro"
+  -v "$HERE/worker/init-firewall.sh:/usr/local/bin/init-firewall.sh:ro"
+  -v "$HERE/worker/settings.json:/home/dev/.claude/settings.json:ro"
+  -e SANDBOX_SETUP="${SANDBOX_SETUP:-}" -e SANDBOX_TEST="${SANDBOX_TEST:-}"
+  -e SANDBOX_ALLOW_DOMAINS="${SANDBOX_EGRESS_EXTRA:-}"
+  -e SANDBOX_DB_HOST=host.docker.internal -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}"
+  -e DATABASE_URL="$DB_URL" -e ENABLE_DB_TESTS=1 -e OTEL_ENABLED=false
+  -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+  -e ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-}")
+if [ "$DETACH" = 1 ]; then RUN+=(-d); elif [ -t 1 ]; then RUN+=(-it); else RUN+=(-i); fi
+
+# CMD: SANDBOX_CMD overrides the agent (for validation); else Claude Code.
+if [ -n "${SANDBOX_CMD:-}" ]; then set -- bash -lc "$SANDBOX_CMD"
+else set -- claude --dangerously-skip-permissions; [ -n "$PROMPT" ] && set -- "$@" -p "$PROMPT"; fi
+
+echo "007 '$SLUG' → $CLONE · $BRANCH · DB=${DB_URL:-none}"
+exec docker run "${RUN[@]}" "$IMAGE" "$@"

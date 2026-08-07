@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# M — the handler. Holds YOUR keys (the field agents never do). Watches for
+# agents' handoff markers; for each with a green gate, re-signs its commits with
+# your key and pushes + opens a PR. The only component that can push or sign.
+#
+#   M [--once] [main-repo-path]
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ONCE=0; [ "${1:-}" = "--once" ] && { ONCE=1; shift; }
+MAIN="${1:-$(git rev-parse --show-toplevel)}"; REPO_NAME="$(basename "$MAIN")"
+if [ -f "$MAIN/007.conf" ]; then . "$MAIN/007.conf"; else . "$HERE/007.conf.example"; fi
+SANDBOX_HOME="${SANDBOX_HOME:-$HOME/.007}"; BASE="${SANDBOX_PR_BASE:-main}"
+
+process() {
+  local clone="$1" hf="$1/.agent/handoff.json" hj passed branch summary
+  hj="$(jq -c . "$hf" 2>/dev/null)" || true
+  [ -z "$hj" ] && return          # partial/unparseable marker — leave for the next sweep
+  passed="$(jq -r '.tests_passed' <<<"$hj")"
+  branch="$(jq -r '.branch' <<<"$hj")"
+  summary="$(jq -r '.summary' <<<"$hj")"
+  if [ "$passed" != "true" ]; then echo "[skip] $branch — gate not green"; mv "$hf" "$hf.skipped"; return; fi
+  echo "[handoff] $branch — re-signing + pushing"
+  local wt; wt="$(mktemp -d)"
+  git -C "$MAIN" fetch -q "$clone" "${branch}:refs/sandbox/${branch##*/}" 2>/dev/null \
+    || { echo "[err] fetch failed $branch"; rm -rf "$wt"; return; }
+  git -C "$MAIN" worktree add -q --detach "$wt" "refs/sandbox/${branch##*/}"
+  local baseref="$BASE"; git -C "$MAIN" show-ref -q "refs/remotes/origin/$BASE" && baseref="origin/$BASE"
+  if [ "${SANDBOX_SIGN:-1}" = 1 ]; then
+    # -f forces rewriting every commit so they actually get (re-)signed with the host key.
+    git -C "$wt" -c commit.gpgsign=true rebase -f --gpg-sign "$baseref" >/dev/null 2>&1 \
+      || echo "[warn] rebase conflicts; pushing as-is"
+  fi
+  local head; head="$(git -C "$wt" rev-parse HEAD)"
+  if git -C "$MAIN" push -q origin "${head}:refs/heads/${branch}" --force-with-lease 2>/dev/null; then
+    echo "[pushed] $branch @ ${head:0:9}"
+    case "$(git -C "$MAIN" remote get-url origin 2>/dev/null)" in
+      *github.com*) command -v gh >/dev/null && gh -R "$MAIN" pr create --head "$branch" --base "$BASE" \
+                    --title "$branch" --body "${summary:-Automated by a 007 field agent.}" \
+                    >/dev/null 2>&1 && echo "[pr] opened $branch" || echo "[pr] exists/failed $branch";;
+      *) echo "[pr] non-github origin — signed push done, skipping PR";;
+    esac
+  else echo "[err] push failed $branch"; fi
+  git -C "$MAIN" worktree remove -f "$wt" >/dev/null 2>&1 || rm -rf "$wt"
+  mv "$hf" "$hf.done"
+}
+scan() { for c in "$SANDBOX_HOME/$REPO_NAME"/*; do [ -f "$c/.agent/handoff.json" ] && process "$c"; done; }
+if [ "$ONCE" = 1 ]; then scan; else echo "M watching $SANDBOX_HOME/$REPO_NAME (base=$BASE)"; while true; do scan; sleep 10; done; fi

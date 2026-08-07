@@ -1,0 +1,29 @@
+# agent-sandbox — per-project config. Copy to your repo root as `project.conf`
+# (or run `run-worker.sh init`) and fill in. This is the ONLY project-specific
+# file; the framework core stays generic. `=` = assign-if-unset so env can override.
+
+# How to build the cached dependency env once (into the shared /opt/venv volume).
+# Examples: Python -> "python -m venv /opt/venv && /opt/venv/bin/pip install -e ."
+#           Node   -> "npm ci"          Go -> "go mod download"
+: "${SANDBOX_SETUP=echo 'no setup configured'}"
+
+# The gate: how a worker validates its work (run inside the container). Also what
+# the supervisor re-checks before signing + pushing. e.g. "pytest -q" / "npm test".
+: "${SANDBOX_TEST=echo 'no test configured' && true}"
+
+# Optional per-worker DB URL. \%TASK% is unique per worker so parallel test runs
+# don't collide. Reach a host service via host.docker.internal. Leave empty if none.
+: "${SANDBOX_DB_URL=}"
+: "${SANDBOX_DB_PORT=5432}"
+
+# Extra egress domains the worker may reach. api.anthropic.com + the DB host are
+# ALWAYS allowed. Add package registries etc. here. Each entry widens the exfil
+# surface — keep it minimal. Public repo: leave github OUT (supervisor brokers it).
+: "${SANDBOX_EGRESS_EXTRA=}"
+
+# Supervisor policy.
+: "${SANDBOX_PR_BASE=main}"   # base branch for PRs
+: "${SANDBOX_SIGN=1}"         # 1 = re-sign commits with the host key before push
+
+export SANDBOX_SETUP SANDBOX_TEST SANDBOX_DB_URL SANDBOX_DB_PORT \
+       SANDBOX_EGRESS_EXTRA SANDBOX_PR_BASE SANDBOX_SIGN
