@@ -11,6 +11,34 @@ MAIN="${1:-$(git rev-parse --show-toplevel)}"; REPO_NAME="$(basename "$MAIN")"
 if [ -f "$MAIN/007.conf" ]; then . "$MAIN/007.conf"; else . "$HERE/007.conf.example"; fi
 SANDBOX_HOME="${SANDBOX_HOME:-$HOME/.007}"; BASE="${SANDBOX_PR_BASE:-main}"
 
+# File bugs the agent flagged (its out-of-scope discoveries) as issues on the
+# PROJECT repo — the same GitHub access M uses for PRs. The agent can't file them
+# itself (no creds, no github egress); it writes data to .agent/findings.jsonl
+# (one {"title","body"} per line), the host acts. Capped + optional label for
+# review; filed regardless of the gate outcome (a bug report stands on its own).
+file_findings() {
+  local ff="$1/.agent/findings.jsonl" cap="${SANDBOX_FINDINGS_CAP:-10}" lbl="${SANDBOX_FINDINGS_LABEL:-}"
+  [ -s "$ff" ] || return 0
+  command -v gh >/dev/null || { echo "[findings] gh not installed — skipping"; return 0; }
+  case "$(git -C "$MAIN" remote get-url origin 2>/dev/null)" in *github.com*) ;; *) return 0;; esac
+  local n=0 title body out rc
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    if [ "$n" -ge "$cap" ]; then echo "[findings] cap $cap reached — remaining left in findings.jsonl"; return 0; fi
+    title="$(jq -r '.title // empty' <<<"$line" 2>/dev/null)"; [ -z "$title" ] && continue
+    body="$(jq -r '.body // empty' <<<"$line" 2>/dev/null)"
+    if [ -n "$lbl" ]; then
+      out="$( (cd "$MAIN" && gh issue create --title "$title" --body "${body:-Reported by a 007 field agent.}" --label "$lbl") 2>&1)"; rc=$?
+    else
+      out="$( (cd "$MAIN" && gh issue create --title "$title" --body "${body:-Reported by a 007 field agent.}") 2>&1)"; rc=$?
+    fi
+    if [ "$rc" = 0 ]; then echo "[findings] filed: $out"; n=$((n+1))
+    else echo "[findings] FAILED: $title — $(head -1 <<<"$out")"; fi
+  done < "$ff"
+  [ "$n" -gt 0 ] && echo "[findings] filed $n issue(s)"
+  mv "$ff" "$ff.done" 2>/dev/null
+}
+
 process() {
   local clone="$1" hf="$1/.agent/handoff.json" hj passed branch summary
   hj="$(jq -c . "$hf" 2>/dev/null)" || true
@@ -18,6 +46,7 @@ process() {
   passed="$(jq -r '.tests_passed' <<<"$hj")"
   branch="$(jq -r '.branch' <<<"$hj")"
   summary="$(jq -r '.summary' <<<"$hj")"
+  file_findings "$clone"          # file the agent's bug reports on origin, gate or not
   if [ "$passed" != "true" ]; then echo "[skip] $branch — gate not green"; mv "$hf" "$hf.skipped"; return; fi
   echo "[handoff] $branch — re-signing + pushing"
   local wt; wt="$(mktemp -d)"

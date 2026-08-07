@@ -29,5 +29,13 @@
 : "${SANDBOX_PR_BASE=main}"   # base branch for PRs
 : "${SANDBOX_SIGN=1}"         # 1 = re-sign commits with the host key before push
 
+# Bugs the agent flags out of its task scope go to .agent/findings.jsonl (one
+# {"title","body"} per line); M files them as issues on the project repo. Cap per
+# task; optional label (must already exist). Tell the agent to record findings
+# there in its brief — the mechanism is inert until the brief asks for it.
+: "${SANDBOX_FINDINGS_CAP=10}"
+: "${SANDBOX_FINDINGS_LABEL=}"
+
 export SANDBOX_SETUP SANDBOX_TEST SANDBOX_GATE_TIMEOUT SANDBOX_DB_URL SANDBOX_DB_PORT \
-       SANDBOX_EGRESS_EXTRA SANDBOX_PR_BASE SANDBOX_SIGN
+       SANDBOX_EGRESS_EXTRA SANDBOX_PR_BASE SANDBOX_SIGN \
+       SANDBOX_FINDINGS_CAP SANDBOX_FINDINGS_LABEL
