@@ -32,9 +32,10 @@ autonomous guess. So remove the forks *before* dispatch, and verify *after*.
 
 ## Skills (ship with the repo → travel to every project that adopts 007)
 
-- **Operator skill (`/007`)** — the `prep → brief → dispatch → M` workflow, the
-  safety model, concurrency rules, and *how to write a brief* (this **is** the Q
-  discipline: settle the design before you dispatch).
+- **Operator skill (`/007`)** — ✅ **SHIPPED** (`skills/operator`, host-facing;
+  `ln -s ~/src/007/skills/operator ~/.claude/skills/007` to activate). The
+  `prep → brief → dispatch → M` workflow, the safety model, concurrency rules, and
+  *how to write a brief* (the Q discipline: settle the design before you dispatch).
 - **Field protocol** — ✅ **SHIPPED** (`skills/field-protocol`, mounted to
   `~/.claude/skills` + an always-read `~/.claude/CLAUDE.md` pointer). Standing
   house rules for the contained agent: the handoff contract, "you can't push and
