@@ -83,6 +83,19 @@ though you can nudge it:
 ./007 stop fix-210    # kill a worker
 ```
 
+## Driving it from a Claude Code session
+
+The `skills/operator` skill teaches a host Claude Code session the whole
+`prep → brief → dispatch → M` workflow — including how to write a brief a
+fire-and-forget agent can execute without design input. Activate it:
+
+```bash
+ln -s ~/src/007/skills/operator ~/.claude/skills/007   # then `/007` in any session
+```
+
+(The `field-protocol` skill is separate — it's mounted into the *container* for
+the agent, not installed on your host.)
+
 ## Adopt it in another project
 
 ```bash

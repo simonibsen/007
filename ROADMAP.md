@@ -35,11 +35,12 @@ autonomous guess. So remove the forks *before* dispatch, and verify *after*.
 - **Operator skill (`/007`)** — the `prep → brief → dispatch → M` workflow, the
   safety model, concurrency rules, and *how to write a brief* (this **is** the Q
   discipline: settle the design before you dispatch).
-- **Field protocol** — standing house rules for the contained agent, baked into
-  each clone as `CLAUDE.md` (or a container skill): the handoff contract,
-  "you can't push and that's expected," write `.agent/summary.txt`, honor the
-  repo's own TDD, **stay in declared scope**. Keeps each brief carrying only the
-  task, not repeated boilerplate.
+- **Field protocol** — ✅ **SHIPPED** (`skills/field-protocol`, mounted to
+  `~/.claude/skills` + an always-read `~/.claude/CLAUDE.md` pointer). Standing
+  house rules for the contained agent: the handoff contract, "you can't push and
+  that's expected," write `.agent/summary.txt`, honor the repo's own TDD, **stay
+  in declared scope**, and **report (don't fix) out-of-scope bugs** to
+  `.agent/findings.jsonl`. Keeps each brief carrying only the task.
 
 ## `007 prep`
 
