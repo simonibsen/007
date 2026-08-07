@@ -11,6 +11,10 @@
 # the supervisor re-checks before signing + pushing. e.g. "pytest -q" / "npm test".
 : "${SANDBOX_TEST=echo 'no test configured' && true}"
 
+# Wall-clock timeout (seconds) for the gate so a hung / firewall-blocked test can't
+# stall the handoff. Default 900; raise for a slow full-suite gate.
+: "${SANDBOX_GATE_TIMEOUT=900}"
+
 # Optional per-worker DB URL. \%TASK% is unique per worker so parallel test runs
 # don't collide. Reach a host service via host.docker.internal. Leave empty if none.
 : "${SANDBOX_DB_URL=}"
@@ -25,5 +29,5 @@
 : "${SANDBOX_PR_BASE=main}"   # base branch for PRs
 : "${SANDBOX_SIGN=1}"         # 1 = re-sign commits with the host key before push
 
-export SANDBOX_SETUP SANDBOX_TEST SANDBOX_DB_URL SANDBOX_DB_PORT \
+export SANDBOX_SETUP SANDBOX_TEST SANDBOX_GATE_TIMEOUT SANDBOX_DB_URL SANDBOX_DB_PORT \
        SANDBOX_EGRESS_EXTRA SANDBOX_PR_BASE SANDBOX_SIGN

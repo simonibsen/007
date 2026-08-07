@@ -34,9 +34,23 @@ process() {
   if git -C "$MAIN" push -q origin "${head}:refs/heads/${branch}" --force-with-lease 2>/dev/null; then
     echo "[pushed] $branch @ ${head:0:9}"
     case "$(git -C "$MAIN" remote get-url origin 2>/dev/null)" in
-      *github.com*) command -v gh >/dev/null && gh -R "$MAIN" pr create --head "$branch" --base "$BASE" \
-                    --title "$branch" --body "${summary:-Automated by a 007 field agent.}" \
-                    >/dev/null 2>&1 && echo "[pr] opened $branch" || echo "[pr] exists/failed $branch";;
+      *github.com*)
+        if ! command -v gh >/dev/null; then echo "[pr] gh not installed — signed push done, no PR"
+        else
+          # gh infers the repo from the working dir's origin; `gh -R <path>` is wrong
+          # (that flag wants OWNER/REPO). cd into the repo and surface the real result.
+          local _title _out
+          _title="$(printf '%s' "${summary:-$branch}" | head -1 | cut -c1-72)"
+          if _out="$(cd "$MAIN" && gh pr create --head "$branch" --base "$BASE" \
+                       --title "$_title" --body "${summary:-Automated by a 007 field agent.}" 2>&1)"; then
+            echo "[pr] opened $branch -> $_out"
+          else
+            case "$_out" in
+              *"already exists"*) echo "[pr] exists $branch";;
+              *) echo "[pr] FAILED $branch: $(printf '%s' "$_out" | head -1)";;
+            esac
+          fi
+        fi ;;
       *) echo "[pr] non-github origin — signed push done, skipping PR";;
     esac
   else echo "[err] push failed $branch"; fi

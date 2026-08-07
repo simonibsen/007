@@ -57,7 +57,7 @@ RUN=(--rm --name "007-${SLUG}" --cap-add=NET_ADMIN --cap-add=NET_RAW
   -v "$HERE/worker/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro"
   -v "$HERE/worker/init-firewall.sh:/usr/local/bin/init-firewall.sh:ro"
   -v "$HERE/worker/settings.json:/home/dev/.claude/settings.json:ro"
-  -e SANDBOX_SETUP="${SANDBOX_SETUP:-}" -e SANDBOX_TEST="${SANDBOX_TEST:-}"
+  -e SANDBOX_SETUP="${SANDBOX_SETUP:-}" -e SANDBOX_TEST="${SANDBOX_TEST:-}" -e SANDBOX_GATE_TIMEOUT="${SANDBOX_GATE_TIMEOUT:-}"
   -e SANDBOX_ALLOW_DOMAINS="${SANDBOX_EGRESS_EXTRA:-}"
   -e SANDBOX_DB_HOST=host.docker.internal -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}"
   -e DATABASE_URL="$DB_URL" -e ENABLE_DB_TESTS=1 -e OTEL_ENABLED=false

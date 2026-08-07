@@ -53,8 +53,15 @@ fi
 # 4) gate + handoff marker (consumed by the host supervisor)
 GATE_OK=false
 if [ -n "${SANDBOX_TEST:-}" ]; then
-  echo "007: running gate…" >&2
-  if eval "$SANDBOX_TEST"; then GATE_OK=true; fi
+  _gt="${SANDBOX_GATE_TIMEOUT:-900}"
+  echo "007: running gate (timeout ${_gt}s)…" >&2
+  # Wall-clock bound so a hung or firewall-blocked test can't stall the handoff.
+  # -k 10: SIGKILL 10s after SIGTERM if the gate ignores the term. 124 = timed out.
+  if timeout -k 10 "$_gt" bash -c "$SANDBOX_TEST"; then
+    GATE_OK=true
+  elif [ $? -eq 124 ]; then
+    echo "007: gate TIMED OUT after ${_gt}s — failing closed" >&2
+  fi
 else
   GATE_OK=true
 fi
