@@ -22,7 +22,7 @@ fi
 
 REPO="$(git rev-parse --show-toplevel)"; REPO_NAME="$(basename "$REPO")"
 if [ -f "$REPO/007.conf" ]; then . "$REPO/007.conf"; else . "$HERE/007.conf.example"; fi
-VENV_VOL="007-venv-${REPO_NAME}"; CLAUDE_VOL="007-claude"
+VENV_VOL="007-venv-${REPO_NAME}"
 
 case "${1:-}" in
   status)
@@ -53,7 +53,7 @@ DB_URL="${SANDBOX_DB_URL:-}"; DB_URL="${DB_URL//%TASK%/$SLUG}"
 
 RUN=(--rm --name "007-${SLUG}" --cap-add=NET_ADMIN --cap-add=NET_RAW
   --add-host=host.docker.internal:host-gateway
-  -v "$CLONE:/workspace:rw" -v "$VENV_VOL:/opt/venv" -v "$CLAUDE_VOL:/home/dev/.claude"
+  -v "$CLONE:/workspace:rw" -v "$VENV_VOL:/opt/venv"
   -v "$HERE/worker/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro"
   -v "$HERE/worker/init-firewall.sh:/usr/local/bin/init-firewall.sh:ro"
   -v "$HERE/worker/settings.json:/home/dev/.claude/settings.json:ro"

@@ -23,7 +23,7 @@ ARG UID=1000
 ARG GID=1000
 RUN (groupadd -g "${GID}" dev 2>/dev/null || true) \
  && useradd -m -u "${UID}" -g "${GID}" -s /bin/bash dev \
- && install -d -o dev -g "${GID}" /opt/venv \
+ && install -d -o dev -g "${GID}" /opt/venv /home/dev/.claude \
  && echo 'dev ALL=(root) NOPASSWD: /usr/local/bin/init-firewall.sh' > /etc/sudoers.d/fw
 
 COPY init-firewall.sh entrypoint.sh /usr/local/bin/

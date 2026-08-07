@@ -27,9 +27,28 @@ fi
 export PYTHONPATH="/workspace/src${PYTHONPATH:+:${PYTHONPATH}}"   # live clone source wins
 mkdir -p /workspace/.agent
 
+# Trust the bind-mounted clone regardless of host<->container UID mapping (colima
+# presents host files under a UID that need not match the container user; git's
+# ownership guard would otherwise refuse every command with "dubious ownership").
+git config --global --add safe.directory /workspace
+
+# Give the worker a throwaway git identity so the agent can commit locally.
+# M re-signs every commit with the real key, so this identity is never trusted.
+git -C /workspace config user.email "agent@007.local"
+git -C /workspace config user.name  "007 field agent"
+
 # 3) run the agent
 "$@"
 AGENT_RC=$?
+
+# Safety net: if the agent changed files but didn't commit, snapshot them so the
+# handoff always carries a real commit for M. (The brief asks the agent to commit;
+# this backstops a forgotten or failed commit.)
+if [ -n "$(git -C /workspace status --porcelain)" ]; then
+  git -C /workspace add -A
+  _msg="$(head -c 100 /workspace/.agent/summary.txt 2>/dev/null)"
+  git -C /workspace commit -q -m "${_msg:-automated change by 007 field agent}" || true
+fi
 
 # 4) gate + handoff marker (consumed by the host supervisor)
 GATE_OK=false
