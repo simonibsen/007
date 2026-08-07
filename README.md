@@ -67,12 +67,13 @@ You review **PRs**, not permissions.
 Every worker is isolated — own clone, branch `work/<task>`, container, and test DB
 (`…_ws_<task>`) — so parallel runs never collide.
 
-**Let the agent file the bugs it trips over.** Ask it, in the brief, to record
-out-of-scope findings instead of fixing them; the contained agent can't reach
-GitHub, so it writes data and M files the issues on the repo:
+**Let the agent file the bugs it trips over.** The bundled `field-protocol` skill
+already tells every agent to record out-of-scope findings (rather than fix them)
+to `.agent/findings.jsonl`; the contained agent can't reach GitHub, so it writes
+the data and **M files the issues** on the repo. No brief boilerplate needed —
+though you can nudge it:
 ```bash
-./007 fix-210 "Fix #210. If you spot UNRELATED bugs, don't fix them — append one
-JSON object per line to .agent/findings.jsonl: {\"title\":\"…\",\"body\":\"…\"}."
+./007 fix-210 "Fix #210. Stay alert for unrelated bugs and log them per your field protocol."
 ```
 
 **Operate.**

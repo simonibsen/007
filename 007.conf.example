@@ -31,8 +31,8 @@
 
 # Bugs the agent flags out of its task scope go to .agent/findings.jsonl (one
 # {"title","body"} per line); M files them as issues on the project repo. Cap per
-# task; optional label (must already exist). Tell the agent to record findings
-# there in its brief — the mechanism is inert until the brief asks for it.
+# task; optional label (must already exist). The bundled `field-protocol` skill
+# already tells the agent to record findings there — no per-brief reminder needed.
 : "${SANDBOX_FINDINGS_CAP=10}"
 : "${SANDBOX_FINDINGS_LABEL=}"
 
