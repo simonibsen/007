@@ -5,9 +5,9 @@ each whole agent inside a firewalled container and letting a trusted host
 supervisor do the signing + pushing. The point is **dev speed**; the security is
 the cheap enabler that makes "unattended `--dangerously-skip-permissions`" safe.
 
-Generic core + one per-project config (`007.conf`), so the mechanism drops
-into any repo. Prototyped here in gefion; extracts cleanly to a standalone
-`claude-sandbox` repo.
+Generic core + one per-project config (`007.conf`), so the mechanism drops into
+any repo. Standalone and MIT-licensed; first proven end-to-end on the gefion
+codebase.
 
 ## Why this shape (vs the alternatives)
 
@@ -15,8 +15,7 @@ The decisive requirement is **run `--dangerously-skip-permissions` safely.** Tha
 demands *structural* containment (the box holds the agent no matter what it does),
 not *policy* (a tool-allowlist that fails silently if wrong). So the **whole agent
 runs in the container** — unlike Dagger container-use (agent on host + MCP tools),
-where skip-permissions leaves native host tools unguarded. See the decision trail
-in memory / the `feat/007` history.
+where skip-permissions leaves native host tools unguarded.
 
 ## Trust model — capability, not politeness
 
@@ -25,70 +24,99 @@ The worker **cannot** push or sign, because it lacks the capability:
 - **no SSH signing key, no push credential** → commits land unsigned; the
   supervisor re-signs with your key and pushes;
 - **default-deny egress firewall** (fail-closed): only the Anthropic API + the
-  configured host DB are reachable — **no GitHub** (public repo → supervisor
-  brokers issue context; smallest exfil surface);
+  configured host DB are reachable — **no GitHub** (the supervisor brokers PRs and
+  issues; smallest exfil surface);
 - runs **non-root as your UID**; blast radius = a throwaway clone + dev-DB writes.
 
 `worker/settings.json` deny-rules are defense-in-depth only.
 
-## Use it
+## Quickstart
 
 ```bash
-export ANTHROPIC_API_KEY=…                         # (or a persisted ~/.claude login)
+# Auth — a Claude subscription token (preferred: no API spend) OR an API key.
+export CLAUDE_CODE_OAUTH_TOKEN=…     # from `claude setup-token`; leave ANTHROPIC_API_KEY unset
+# export ANTHROPIC_API_KEY=…         # alternative — bills API credits
 
-# one worker, attached
-./007 fix-210 "Fix #210: enforce max_positions, TDD"
+# Build the image once, at your host UID so clone files stay owned by you.
+docker build -t 007-worker --build-arg UID=$(id -u) --build-arg GID=$(id -g) worker/
 
-# a fleet, fire-and-forget
-./007 --detach fix-210 "…"
-./007 --detach fix-211 "…"
+# Dispatch a field agent on a task (attached: streams to your terminal).
+./007 fix-210 "Fix #210: enforce max_positions in the backtest engine. TDD."
 
-./007 status            # workers + handoff state
-./007 logs fix-210
-./007 stop fix-210
-
-# the supervisor (host, holds your keys): re-sign + push + open PRs
-./M                   # watches; or --once for a single sweep
+# Ship it — the supervisor re-runs the gate, re-signs with your key, opens the PR.
+./M --once
 ```
 
-Each worker gets its own clone (`~/.007/<repo>/<task>`), branch
-(`work/<task>`), container, and **test DB** (`gefion_ws_<task>` → isolated
-`_test` DB) so parallel `pytest` runs don't collide. Deps live in a cached venv
-volume (first run builds them; later runs start in seconds).
+You review **PRs**, not permissions.
 
-## The flow
+## Ways to use it in a project
 
-`run-worker` → worker edits + tests in its box, commits **unsigned**, and on a
-green gate drops `.agent/handoff.json`. The **supervisor** fetches that branch,
-re-runs the gate, `git rebase -f --gpg-sign`s it with **your** key, pushes, and
-opens the PR. You review **PRs**, not permissions.
+**One task, watch it.**
+```bash
+./007 fix-210 "Fix #210 …"      # attached
+./M --once                       # sign + author + push + PR
+```
 
-## Reuse in another project
+**A fleet, fire-and-forget.** Dispatch many; the supervisor ships each as it goes green:
+```bash
+./007 --detach fix-210        "Fix #210 …"
+./007 --detach add-authz-test "Add tests for the authz middleware …"
+./007 --detach refactor-cli   "Split cli.py's fundamentals commands into a submodule …"
+./M     # daemon: watches every clone, ships each green handoff
+```
+Every worker is isolated — own clone, branch `work/<task>`, container, and test DB
+(`…_ws_<task>`) — so parallel runs never collide.
+
+**Let the agent file the bugs it trips over.** Ask it, in the brief, to record
+out-of-scope findings instead of fixing them; the contained agent can't reach
+GitHub, so it writes data and M files the issues on the repo:
+```bash
+./007 fix-210 "Fix #210. If you spot UNRELATED bugs, don't fix them — append one
+JSON object per line to .agent/findings.jsonl: {\"title\":\"…\",\"body\":\"…\"}."
+```
+
+**Operate.**
+```bash
+./007 status          # workers + handoff state (working / READY / pushed)
+./007 logs fix-210    # live agent output
+./007 stop fix-210    # kill a worker
+```
+
+## Adopt it in another project
 
 ```bash
 cd ~/src/otherproject
-/path/to/007/007 init      # writes 007.conf
-$EDITOR 007.conf                            # runtime, test cmd, services, egress
+/path/to/007/007 init          # scaffolds 007.conf
+$EDITOR 007.conf               # deps build, test gate, DB, egress, timeouts, findings
 /path/to/007/007 <task> "<prompt>"
 ```
 
-`007.conf` is the ONLY project-specific file — image/setup, test command,
-optional DB (`%TASK%` → per-worker), egress allowlist, and sign/push policy. The
-core stays generic. See `007.conf.example`.
+`007.conf` is the ONLY project-specific file — how to build deps, the test gate
+(+ `SANDBOX_GATE_TIMEOUT`), an optional per-worker DB (`%TASK%`), the egress
+allowlist, sign/push policy, and findings cap/label. The core stays generic; see
+`007.conf.example`. The first run builds a cached dependency venv (later runs start
+in seconds); a hung or firewall-blocked gate fails closed at the timeout.
 
-## Validated (colima, 2026-08)
+## The flow
 
-- **firewall** — host dev DB reachable, external egress (example.com) blocked,
-  Anthropic API reachable; **fail-closed** if the firewall can't apply.
-- **isolation** — N parallel workers, separate clones/branches/commits + test
-  DBs, no collision; **push refused** in the worker (no remote).
-- **supervisor** — an unsigned worker commit is re-signed with the host key and
-  pushed as a **signed** commit.
+Worker edits + tests in its box → commits (unsigned, throwaway identity) → on a
+gate that passes within its timeout, drops `.agent/handoff.json`. If the agent
+couldn't commit, the worker **auto-commits** so nothing is stranded. The supervisor
+fetches that branch, **re-runs the gate**, `rebase -f --gpg-sign`s it with **your**
+key **and resets the author to you**, pushes, opens the PR, and files any
+`.agent/findings.jsonl` as issues. You review PRs, not permissions.
 
-## Not yet exercised (needs live creds)
+## Status
 
-- the actual Claude agent running autonomously in the box (needs API auth) —
-  the mechanics around it are validated via a stand-in command;
-- `gh pr create` against real GitHub (needs a github remote + push creds);
-- **hardening TODO:** inject the API key via a host auth-proxy so the agent never
-  holds the raw key (today it's in the container env — blast radius = API spend).
+**Loop closed end-to-end (2026-08):** a contained agent on a Claude subscription
+fixed a real issue → auto-commit → gate → **host-signed, host-authored PR** (#215
+on gefion). Verified along the way: firewall fail-closed (DB reachable, external
+egress blocked); N isolated parallel workers; in-worker push refused; unsigned
+worker commit → signed + author-reset PR; a hung gate fails closed at its timeout.
+Newer bits — agent-reported findings → filed issues — are implemented and
+unit-checked but not yet exercised by a live agent.
+
+**Hardening TODO:** inject auth via a host proxy so the agent never holds the raw
+token (today it's in the container env). The rest — skills, budget/ledger +
+in-progress reporting, stream-json logging, per-task model/effort — is in
+`ROADMAP.md`.
