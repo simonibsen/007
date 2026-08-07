@@ -68,3 +68,9 @@ it before dispatching.
   DB `…_ws_<task>`) — safe to run many in parallel.
 - A hung or firewall-blocked gate **fails closed** at the timeout; M skips any
   handoff whose gate isn't green.
+- **Scope the gate (`SANDBOX_TEST`) broad enough to cover collateral edits.** A
+  correct fix often must also update an *existing* test that encoded the old
+  behavior — a single-file gate won't run it, so the handoff goes green without
+  verifying the change. Prefer a topic filter (`pytest -k "exchange or
+  fundamental"`) over one named file, so the gate covers whatever the agent
+  reasonably had to touch.

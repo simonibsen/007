@@ -72,7 +72,8 @@ process() {
           # gh infers the repo from the working dir's origin; `gh -R <path>` is wrong
           # (that flag wants OWNER/REPO). cd into the repo and surface the real result.
           local _title _out
-          _title="$(printf '%s' "${summary:-$branch}" | head -1 | cut -c1-72)"
+          _title="$(git -C "$wt" log -1 --format='%s' 2>/dev/null | cut -c1-72)"
+          [ -z "$_title" ] && _title="$(printf '%s' "${summary:-$branch}" | head -1 | cut -c1-72)"
           if _out="$(cd "$MAIN" && gh pr create --head "$branch" --base "$BASE" \
                        --title "$_title" --body "${summary:-Automated by a 007 field agent.}" 2>&1)"; then
             echo "[pr] opened $branch -> $_out"
@@ -89,5 +90,5 @@ process() {
   git -C "$MAIN" worktree remove -f "$wt" >/dev/null 2>&1 || rm -rf "$wt"
   mv "$hf" "$hf.done"
 }
-scan() { for c in "$SANDBOX_HOME/$REPO_NAME"/*; do [ -f "$c/.agent/handoff.json" ] && process "$c"; done; }
+scan() { for c in "$SANDBOX_HOME/$REPO_NAME"/*; do [ -f "$c/.agent/handoff.json" ] && process "$c"; done; return 0; }
 if [ "$ONCE" = 1 ]; then scan; else echo "M watching $SANDBOX_HOME/$REPO_NAME (base=$BASE)"; while true; do scan; sleep 10; done; fi
