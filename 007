@@ -8,7 +8,8 @@
 #   007 status | logs <task> | stop <task>
 #   007 init [dir]                   # scaffold 007.conf into another repo
 #
-# Host env: ANTHROPIC_API_KEY (or a persisted ~/.claude login).
+# Host auth (supply any one): ANTHROPIC_API_KEY (API billing) · CLAUDE_CODE_OAUTH_TOKEN
+# (Max/Pro subscription — from `claude setup-token`) · a persisted ~/.claude login.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 IMAGE="007-worker"
@@ -60,8 +61,10 @@ RUN=(--rm --name "007-${SLUG}" --cap-add=NET_ADMIN --cap-add=NET_RAW
   -e SANDBOX_ALLOW_DOMAINS="${SANDBOX_EGRESS_EXTRA:-}"
   -e SANDBOX_DB_HOST=host.docker.internal -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}"
   -e DATABASE_URL="$DB_URL" -e ENABLE_DB_TESTS=1 -e OTEL_ENABLED=false
-  -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-  -e ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-}")
+  -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1)
+# Forward whichever host auth is present — never inject an empty secret.
+[ -n "${ANTHROPIC_API_KEY:-}" ]       && RUN+=(-e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY")
+[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && RUN+=(-e CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN")
 if [ "$DETACH" = 1 ]; then RUN+=(-d); elif [ -t 1 ]; then RUN+=(-it); else RUN+=(-i); fi
 
 # CMD: SANDBOX_CMD overrides the agent (for validation); else Claude Code.
