@@ -75,6 +75,35 @@ firewall (correctly) blocks pypi at build time. Separates *trusted build* from
 > The shared ledger is **advisory** (fast, inspectable, self-governance); it
 > can't stop the API from charging. The **hard** stop lives on the capped key.
 
+## Model & effort routing — Q selects, dispatch passes, M records
+
+Both are first-class `claude` flags, so wire them as per-task fields in the brief:
+
+- **`--model`** — `sonnet` · `opus` · `haiku` · `fable` · `opusplan` · full IDs
+  (`claude-opus-5`, …). **Default is unpinned → Opus 5 on Max** (no auto-routing),
+  so *every* task runs top-tier unless told otherwise. Q's job is mainly to dial
+  **down** for mechanical work (quota + latency) and keep Opus for hard reasoning
+  — the quality-first routing rule, made per-task.
+- **`--effort`** — `low` · `medium` · `high` · `xhigh` · `max` · `ultracode`.
+- **M records** `modelUsage` + `total_cost_usd` (from the JSON stream) next to
+  cost in the ledger → *model → cost → outcome*, to tune routing over time.
+
+## Observability / logging
+
+Today the agent runs plain `-p`, which emits **only its final result** → silent
+mid-run. Switch to `-p --output-format stream-json --verbose` and **tee** it:
+
+- **Live activity feed** in `007 logs <task>` (tool calls, file writes, test runs)
+  — needs a small formatter to render the dense JSON readably (raw tee to file +
+  pretty view).
+- Richer 007 lifecycle lines: agent started / finished rc=N / gate N passed /
+  M skipped / elapsed — the skeleton narrates itself.
+
+**One lever, four wins.** That single `--output-format stream-json` switch feeds:
+live logging · in-progress `progress.json` · per-task `total_cost_usd` for the
+ledger · `modelUsage` provenance. Logging, budget, cost, and model are the *same*
+change — not four.
+
 ## Pre-existing hardening
 
 - **API-key auth-proxy** — the agent never holds the raw key (today it sits in
