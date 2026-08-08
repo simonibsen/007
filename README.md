@@ -9,6 +9,36 @@ Generic core + one per-project config (`007.conf`), so the mechanism drops into
 any repo. Standalone and MIT-licensed; first proven end-to-end on the gefion
 codebase.
 
+## Key features
+
+- **Whole agent in a firewalled box.** Each field agent runs
+  `--dangerously-skip-permissions` inside its own container — free to edit, run
+  tests, and commit, behind **default-deny egress** (only the Anthropic API + your
+  dev DB) with no host credentials. Structural containment, not a tool-allowlist.
+- **Keys never touch the agent.** The worker can't push, sign, or reach GitHub.
+  The host handler **M** — the only key-holder — re-signs each commit with *your*
+  key, **authors it as you**, pushes, and opens the PR. You review PRs, not
+  permissions.
+- **Parallel fleet, fully isolated.** Run many agents at once; each gets its own
+  clone, branch (`work/<task>`), container, and **per-worker test DB** — no
+  collisions.
+- **The agent can talk back — three ways.** Out-of-scope bugs → `findings.jsonl`
+  (M files them as issues). A fork it can't resolve → `questions.md` (it **pauses**;
+  you `007 answer`, it **resumes** from its work-in-progress). A call it *can* make
+  → `decisions.md` (M surfaces it as "Design calls" in the PR for you to confirm).
+- **Bounded, never wasteful.** Per-agent turn + wall-clock caps; on overrun the
+  agent is stopped and its work-in-progress is **auto-salvaged** (auto-committed +
+  gated → shipped if green, skipped if not) — a runaway can't burn tokens or lose
+  work.
+- **A gate before it ships.** The worker runs your test gate (wall-clock bounded);
+  M only ships a green handoff; CI runs the full suite on the PR.
+- **Governance built in.** All **DDL / schema changes need owner approval** — the
+  agent is told to *stop and report* rather than invent schema.
+- **Drops into any repo.** One per-project file (`007.conf`) + two skills that
+  travel with it: `operator` (drive the fleet + write briefs) and `field-protocol`
+  (the agent's house rules). Auth via a Claude subscription token or an API key.
+  Self-hosted, ~300 lines of auditable bash, MIT.
+
 ## The name — 007, M, Q (and how it maps to the design)
 
 The names are a James Bond conceit, and each one is load-bearing — it *is* the role.
