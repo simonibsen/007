@@ -46,6 +46,11 @@ process() {
   passed="$(jq -r '.tests_passed' <<<"$hj")"
   branch="$(jq -r '.branch' <<<"$hj")"
   summary="$(jq -r '.summary' <<<"$hj")"
+  local status; status="$(jq -r '.status // empty' <<<"$hj")"
+  if [ "$status" = "needs_input" ]; then
+    echo "[needs_input] $branch — agent asked a question; awaiting owner (007 questions ${branch##*/} · 007 answer ${branch##*/})"
+    return          # leave the marker in place — not shippable until answered + resumed
+  fi
   file_findings "$clone"          # file the agent's bug reports on origin, gate or not
   if [ "$passed" != "true" ]; then echo "[skip] $branch — gate not green"; mv "$hf" "$hf.skipped"; return; fi
   echo "[handoff] $branch — re-signing + pushing"

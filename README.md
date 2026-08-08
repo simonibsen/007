@@ -83,6 +83,17 @@ though you can nudge it:
 ./007 stop fix-210    # kill a worker
 ```
 
+**Let the agent ask when it's genuinely stuck.** For a task that hinges on a
+design fork you couldn't pre-decide, the agent **pauses and asks** instead of
+guessing — it writes the question and suspends (`needs_input`); you answer and it
+**resumes from its work-in-progress**:
+```bash
+./007 status                     # shows "needs_input" for a paused task
+./007 questions fix-210          # read the question
+./007 answer fix-210 "Use rank-based selection."   # answer + resume
+```
+Reserve it for big forks — the brief should still settle everything you can.
+
 ## Driving it from a Claude Code session
 
 The `skills/operator` skill teaches a host Claude Code session the whole

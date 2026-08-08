@@ -29,10 +29,22 @@ case "${1:-}" in
     echo "== field agents =="; docker ps --filter "name=007-" --format 'table {{.Names}}\t{{.Status}}' 2>/dev/null
     echo "== handoffs ($SANDBOX_HOME/$REPO_NAME) =="
     for c in "$SANDBOX_HOME/$REPO_NAME"/*; do [ -d "$c" ] || continue
-      hf="$c/.agent/handoff.json"; s="working"; [ -f "$hf" ] && s="READY"; [ -f "$hf.done" ] && s="pushed"
+      hf="$c/.agent/handoff.json"; s="working"
+      [ -f "$hf" ] && { s="READY"; grep -q needs_input "$hf" 2>/dev/null && s="needs_input (007 answer $(basename "$c"))"; }
+      [ -f "$hf.done" ] && s="pushed"
       printf '  %-20s %s\n' "$(basename "$c")" "$s"; done; exit 0;;
   logs) exec docker logs -f "007-${2:?usage: logs <task>}";;
   stop) docker rm -f "007-${2:?usage: stop <task>}" >/dev/null 2>&1 && echo "stopped $2"; exit 0;;
+  questions)
+    _sl="${2:?usage: questions <task>}"; _sl="${_sl//[^a-zA-Z0-9_-]/_}"
+    cat "$SANDBOX_HOME/$REPO_NAME/$_sl/.agent/questions.md" 2>/dev/null || echo "no pending questions for $2"; exit 0;;
+  answer)
+    _t="${2:?usage: answer <task> [\"answer text\"]}"; _sl="${_t//[^a-zA-Z0-9_-]/_}"
+    _c="$SANDBOX_HOME/$REPO_NAME/$_sl"
+    [ -f "$_c/.agent/questions.md" ] || { echo "no pending question for $_t"; exit 1; }
+    if [ -n "${3:-}" ]; then printf '%s\n' "$3" > "$_c/.agent/answers.md"
+    else echo "Type your answer, then Ctrl-D:"; cat > "$_c/.agent/answers.md"; fi
+    echo "answer recorded — resuming $_t"; exec "$0" "$_t";;
 esac
 
 DETACH=0; [ "${1:-}" = "--detach" ] && { DETACH=1; shift; }
@@ -48,6 +60,32 @@ if [ ! -d "$CLONE/.git" ]; then
 fi
 git -C "$CLONE" checkout -B "$BRANCH" >/dev/null 2>&1
 mkdir -p "$CLONE/.agent"; rm -f "$CLONE/.agent/handoff.json" "$CLONE/.agent/handoff.json.done"
+
+# Persist the brief so a resume can rebuild context.
+[ -n "$PROMPT" ] && printf '%s' "$PROMPT" > "$CLONE/.agent/brief.md"
+
+# Resume: if the owner answered a prior blocking question, fold the brief + Q&A
+# into the prompt, keep the work-in-progress, and archive the exchange. A bare
+# re-dispatch of an unanswered question is refused (answer it first).
+if [ -f "$CLONE/.agent/questions.md" ]; then
+  if [ -f "$CLONE/.agent/answers.md" ]; then
+    PROMPT="$(cat "$CLONE/.agent/brief.md" 2>/dev/null)
+
+--- You previously PAUSED and asked the owner ---
+$(cat "$CLONE/.agent/questions.md")
+
+--- The owner's answer ---
+$(cat "$CLONE/.agent/answers.md")
+
+--- Continue ---
+Your work-in-progress is in the working tree. Resume and finish the task. If you hit another genuine big fork, ask again the same way."
+    mv "$CLONE/.agent/questions.md" "$CLONE/.agent/questions.answered" 2>/dev/null || true
+    mv "$CLONE/.agent/answers.md"   "$CLONE/.agent/answers.used"      2>/dev/null || true
+    echo "007 '$SLUG' → RESUMING with the owner's answer"
+  elif [ -z "$PROMPT" ]; then
+    echo "007 '$SLUG' is awaiting an answer — run: 007 answer $SLUG"; exit 1
+  fi
+fi
 
 DB_URL="${SANDBOX_DB_URL:-}"; DB_URL="${DB_URL//%TASK%/$SLUG}"
 

@@ -60,3 +60,23 @@ isn't in the brief, **stop — do not invent one.** Record it in
 that don't require DDL (or nothing, if the task is fully blocked on it).
 Developing or testing an *already-approved* schema in your throwaway test DB is
 fine; inventing schema is not.
+
+## Ask when you hit a genuinely big fork — don't guess
+
+You run headless, but you are **not** forced to guess on the things that matter.
+If you hit a **genuine design fork you cannot resolve from the brief** — one that
+is irreversible-ish, changes the *shape* of the solution, or where the options
+produce materially different diffs — do **not** guess. Instead:
+
+1. Write it to **`.agent/questions.md`**: the question, the options you see, and
+   **your recommendation**. Be specific; one sharp ask beats five vague ones.
+2. **Stop** — make no commit for the blocked work; leave your work-in-progress in
+   the tree.
+
+The owner answers and re-dispatches you (`007 answer <task>`), and you resume from
+your work-in-progress with their answer. Save this for **big things only** —
+settle every small choice yourself. Over-asking is as bad as guessing.
+
+(This is different from `findings.jsonl`, which is for *out-of-scope* bugs you
+note and keep working past. `questions.md` is a fork *inside* your task that you
+need answered to finish it.)

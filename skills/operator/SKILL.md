@@ -80,3 +80,9 @@ it before dispatching.
   shape in the brief — the agent implements it, never designs it. Schema-touching
   PRs are owner-reviewed and never auto-merged. (The field-protocol tells agents to
   stop and report rather than invent DDL; the real gate is you approving up front.)
+- **The agent can ask.** If a task hinges on a design fork you couldn't
+  pre-decide, the agent **pauses** (`needs_input`) and writes a question instead of
+  guessing. Surface it with `007 status` / `007 questions <task>`, and answer +
+  resume with `007 answer <task> "…"` (it continues from its work-in-progress).
+  It's for *big* forks only — keep briefing well; the ask is a safety valve, not a
+  substitute for settling what you can up front.

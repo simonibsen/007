@@ -41,6 +41,22 @@ git -C /workspace config user.name  "007 field agent"
 "$@"
 AGENT_RC=$?
 
+# If the agent raised a blocking question (a big design fork it couldn't resolve
+# from the brief), suspend: record needs_input, skip the commit + gate. The owner
+# answers and re-dispatches (007 answer <task>); the agent resumes from its WIP.
+if [ -s /workspace/.agent/questions.md ]; then
+  _b="$(git -C /workspace rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+  python3 - "$_b" "$AGENT_RC" "$(cat /workspace/.agent/questions.md)" \
+      > /workspace/.agent/handoff.json.tmp <<'PY'
+import json,sys
+b,rc,q=sys.argv[1],sys.argv[2],sys.argv[3]
+print(json.dumps({"status":"needs_input","branch":b,"agent_exit":int(rc),"questions":q}))
+PY
+  mv -f /workspace/.agent/handoff.json.tmp /workspace/.agent/handoff.json
+  echo "007: NEEDS INPUT — agent asked a question (branch=$_b). Answer: 007 answer ${_b#work/}" >&2
+  exit 0
+fi
+
 # Safety net: if the agent changed files but didn't commit, snapshot them so the
 # handoff always carries a real commit for M. (The brief asks the agent to commit;
 # this backstops a forgotten or failed commit.)
@@ -71,7 +87,7 @@ SUMMARY="$(cat /workspace/.agent/summary.txt 2>/dev/null || true)"
 python3 - "$BRANCH" "$GATE_OK" "$AGENT_RC" "$SUMMARY" > /workspace/.agent/handoff.json.tmp <<'PY'
 import json,sys
 b,ok,rc,summ=sys.argv[1],sys.argv[2],sys.argv[3],sys.argv[4]
-print(json.dumps({"branch":b,"tests_passed":ok=="true","agent_exit":int(rc),"summary":summ}))
+print(json.dumps({"status":"ready","branch":b,"tests_passed":ok=="true","agent_exit":int(rc),"summary":summ}))
 PY
 mv -f /workspace/.agent/handoff.json.tmp /workspace/.agent/handoff.json
 echo "007: handoff written (branch=$BRANCH tests_passed=$GATE_OK)" >&2
