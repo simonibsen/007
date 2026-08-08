@@ -9,6 +9,32 @@ Generic core + one per-project config (`007.conf`), so the mechanism drops into
 any repo. Standalone and MIT-licensed; first proven end-to-end on the gefion
 codebase.
 
+## The name — 007, M, Q (and how it maps to the design)
+
+The names are a James Bond conceit, and each one is load-bearing — it *is* the role.
+
+- **007** — a "00" agent has a *license to kill*; the field agent has a **license
+  to operate** — permission to run `--dangerously-skip-permissions` and act without
+  asking. The container is what makes that license safe. The whole tool is named
+  for this: an agent you can turn loose, *because* it's boxed.
+- **M** — Bond's superior at MI6, who holds the authority and sanctions the
+  mission. Here **M is the host handler that holds *your* keys** — the only
+  component that can sign, push, open PRs, or file issues. The field agent acts,
+  but its work isn't *official* until M signs it. (Called "the supervisor" in the
+  sections above.)
+- **Q** — the quartermaster who **briefs** Bond and equips him before a mission.
+  Here **Q is the briefer role** — turning an issue into an execution-ready brief
+  (design settled *before* dispatch) so a fire-and-forget agent can execute
+  without asking. Q is a *role*, not yet a separate program — currently played by
+  you / the orchestrating session (the `operator` skill **is** the Q discipline).
+
+So the flow is the Bond hierarchy: **Q briefs → 007 executes (contained) → M
+authorizes + ships.** The naming isn't decoration — it encodes the separation of
+concerns that *is* the trust model: the field agent is deliberately powerless (no
+keys), authority is centralized in the host (M), and briefing is a distinct
+up-front discipline (Q). *You review the finished mission (the PR); you don't hand
+out permissions.*
+
 ## Why this shape (vs the alternatives)
 
 The decisive requirement is **run `--dangerously-skip-permissions` safely.** That
@@ -126,7 +152,10 @@ in seconds); a hung or firewall-blocked gate fails closed at the timeout.
 
 Worker edits + tests in its box → commits (unsigned, throwaway identity) → on a
 gate that passes within its timeout, drops `.agent/handoff.json`. If the agent
-couldn't commit, the worker **auto-commits** so nothing is stranded. The supervisor
+couldn't commit, the worker **auto-commits** so nothing is stranded. An agent is
+also **turn- and time-capped** (`SANDBOX_MAX_TURNS` / `SANDBOX_AGENT_TIMEOUT`), so a
+runaway is stopped and *salvaged* (its work-in-progress auto-committed + gated),
+never left to burn tokens. The supervisor
 fetches that branch, **re-runs the gate**, `rebase -f --gpg-sign`s it with **your**
 key **and resets the author to you**, pushes, opens the PR (surfacing the agent's flagged **design calls** from
 `.agent/decisions.md`), and files any `.agent/findings.jsonl` as issues. You
