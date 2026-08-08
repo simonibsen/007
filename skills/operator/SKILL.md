@@ -74,3 +74,9 @@ it before dispatching.
   verifying the change. Prefer a topic filter (`pytest -k "exchange or
   fundamental"`) over one named file, so the gate covers whatever the agent
   reasonably had to touch.
+- **DDL needs explicit owner approval — always.** All schema changes (tables,
+  columns, indexes, migrations) require the owner's sign-off BEFORE dispatch.
+  Settle and approve the schema DESIGN with the owner first, then put the approved
+  shape in the brief — the agent implements it, never designs it. Schema-touching
+  PRs are owner-reviewed and never auto-merged. (The field-protocol tells agents to
+  stop and report rather than invent DDL; the real gate is you approving up front.)

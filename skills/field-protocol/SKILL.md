@@ -48,3 +48,15 @@ project. Append **one JSON object per line** (JSONL) to `.agent/findings.jsonl`:
   recommended and may use Markdown.
 - Only real, out-of-scope defects — not style nits, speculation, or things you
   already fixed. A human triages what you file, so keep the signal high.
+
+## Never introduce unapproved schema changes (DDL)
+
+Do **not** add or alter database schema — new tables, columns, indexes, or
+migrations, or any `CREATE` / `ALTER` / `DROP` — unless your brief **explicitly
+includes an owner-approved schema** for it. In this repo, **all DDL requires the
+owner's explicit approval.** If your task turns out to need a schema change that
+isn't in the brief, **stop — do not invent one.** Record it in
+`.agent/findings.jsonl` as a schema-change request, and complete only the parts
+that don't require DDL (or nothing, if the task is fully blocked on it).
+Developing or testing an *already-approved* schema in your throwaway test DB is
+fine; inventing schema is not.
