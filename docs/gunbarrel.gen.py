@@ -25,17 +25,16 @@ grooves = "\n".join(
     for a in range(0, 360, step)
 )
 
-# Original generic shooter silhouette (profile, two-handed stance, facing right),
-# built from primitives so it's clearly our own shape, not the trademarked figure.
-FIGURE = '''    <g fill="#0a0a0c" stroke="#0a0a0c" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="-4" cy="-35" r="9" stroke="none"/>            <!-- head -->
-      <path d="M-4,-24 L-5,5"/>                                 <!-- torso -->
-      <path d="M-5,5 L-17,39"/>                                 <!-- back leg -->
-      <path d="M-5,5 L10,40"/>                                  <!-- front leg (braced) -->
-      <path d="M-4,-20 L15,-13"/>                               <!-- support arm -->
-      <path d="M-4,-20 L23,-23"/>                               <!-- gun arm -->
-      <path d="M23,-23 L39,-24" stroke-width="6"/>              <!-- barrel -->
-      <path d="M26,-23 L24,-14" stroke-width="6"/>              <!-- grip -->
+# Original generic shooter silhouette (¾ profile, two-handed stance, facing right),
+# a SOLID filled figure so it reads as a silhouette, not a stick figure. Overlapping
+# filled shapes in one color merge into a single mass. Clearly our own shape.
+FIGURE = '''    <g fill="#0a0a0c">
+      <circle cx="-13" cy="-39" r="11"/>                                 <!-- head -->
+      <path d="M-25,-30 L-3,-28 L-4,-2 L-7,10 L-20,10 L-23,-4 Z"/>       <!-- torso -->
+      <path d="M-8,-30 L27,-25 L33,-18 L-3,-15 Z"/>                      <!-- arms (two-handed) -->
+      <path d="M30,-28 L50,-26 L50,-19 L44,-19 L43,-8 L35,-9 L37,-19 L30,-20 Z"/>  <!-- pistol -->
+      <path d="M-7,7 L2,8 L20,40 L11,46 L-6,16 Z"/>                      <!-- front leg (braced) -->
+      <path d="M-21,7 L-11,8 L-15,45 L-26,44 L-22,10 Z"/>               <!-- back leg -->
     </g>'''
 
 SVG = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="900" height="300"
@@ -63,7 +62,7 @@ SVG = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="9
     <!-- rifling: spiral grooves, slowly turning like a bore -->
     <g fill="none" stroke="#d7d9de" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
 {grooves}
-      <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="40s" repeatCount="indefinite"/>
+      <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="22s" repeatCount="indefinite"/>
     </g>
 
     <circle r="100" fill="none" stroke="#3c3e46" stroke-width="1"/>
