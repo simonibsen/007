@@ -106,6 +106,36 @@ live logging · in-progress `progress.json` · per-task `total_cost_usd` for the
 ledger · `modelUsage` provenance. Logging, budget, cost, and model are the *same*
 change — not four.
 
+## Policy as data — declare once, enforce everywhere (filed 2026-08-08)
+
+Governance rules (e.g. "all DDL needs owner approval") currently live only as
+PROSE in the skills + memory — informative but **skippable**, since nothing but
+the LLM reads them. Format alone doesn't enforce; **structured data + a checker
+does.** Make rules a per-project declaration with **two consumers**:
+
+- **`007.policy.yaml`** (per project; `007 init` prompts for it) — the single
+  source of truth:
+  ```yaml
+  rules:
+    - id: ddl-owner-approval
+      detect: schema_ddl               # CREATE/ALTER/DROP, migration files
+      on_match: needs-owner-approval   # open PR as draft + label; never auto-merge
+      message: "All DDL requires explicit owner approval."
+  ```
+- **Consumer 1 — the LLM:** render the policy into the field-protocol + operator
+  skill context (informs; prevents most violations).
+- **Consumer 2 — the machinery (M / hook / CI):** the *same* policy drives a
+  deterministic check — M scans the handoff diff for a rule's `detect` pattern
+  and, on match, opens the PR as **draft + labeled**, never auto-mergeable. This
+  layer does **not** depend on the LLM complying — the unskippable part.
+
+Model: gefion's own TDD enforcement (pre-commit + PreToolUse hooks), not CLAUDE.md
+prose. First concrete rule: **DDL detection** — the capability firewall already
+blocks *prod* DDL; this covers *code-level* DDL slipping into a PR. Also add an
+`007 init` elicitation checklist ("what must never be auto-done? DDL / prod writes
+/ deletes / secrets / dep changes …"). Ties to the deferred **owner-review-gated
+auto-merge** rung.
+
 ## Pre-existing hardening
 
 - **API-key auth-proxy** — the agent never holds the raw key (today it sits in
