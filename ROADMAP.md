@@ -55,8 +55,11 @@ firewall (correctly) blocks pypi at build time. Separates *trusted build* from
 - **Hard cap → the key.** A dedicated Anthropic **workspace key with a spend
   limit**. Platform-enforced; the agent physically can't exceed it. Capability,
   not policy — the same reason the agent can't push or sign.
-- **Per-agent bound → dispatch.** `claude --max-turns N` + a container wall-clock
-  timeout, so a single agent can't loop away the whole budget in one run.
+- **Per-agent bound → dispatch.** ✅ **SHIPPED** — `claude --max-turns`
+  (`SANDBOX_MAX_TURNS`, default 80) + a container wall-clock timeout
+  (`SANDBOX_AGENT_TIMEOUT`, default 1200s). On either cap the agent's
+  work-in-progress is auto-committed + gated (salvaged), not lost. Surfaced live
+  by #214 (an agent looped ~27 min past a solved task).
 - **Soft fleet ceiling + accounting → M.** M runs post-hoc, so it *measures and
   governs*; it is not the meter.
   - Handoff carries `cost_usd` + token counts (from `claude -p --output-format json`).

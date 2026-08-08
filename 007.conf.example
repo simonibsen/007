@@ -15,6 +15,12 @@
 # stall the handoff. Default 900; raise for a slow full-suite gate.
 : "${SANDBOX_GATE_TIMEOUT=900}"
 
+# Agent bounds (so a looping agent can't grind past "done" and burn tokens): cap
+# agentic turns and wall-clock seconds. On EITHER cap the agent's work-in-progress
+# is auto-committed + gated (salvaged), never lost — shipped if green, skipped if not.
+: "${SANDBOX_MAX_TURNS=80}"
+: "${SANDBOX_AGENT_TIMEOUT=1200}"
+
 # Optional per-worker DB URL. \%TASK% is unique per worker so parallel test runs
 # don't collide. Reach a host service via host.docker.internal. Leave empty if none.
 : "${SANDBOX_DB_URL=}"
@@ -36,6 +42,6 @@
 : "${SANDBOX_FINDINGS_CAP=10}"
 : "${SANDBOX_FINDINGS_LABEL=}"
 
-export SANDBOX_SETUP SANDBOX_TEST SANDBOX_GATE_TIMEOUT SANDBOX_DB_URL SANDBOX_DB_PORT \
-       SANDBOX_EGRESS_EXTRA SANDBOX_PR_BASE SANDBOX_SIGN \
+export SANDBOX_SETUP SANDBOX_TEST SANDBOX_GATE_TIMEOUT SANDBOX_MAX_TURNS SANDBOX_AGENT_TIMEOUT \
+       SANDBOX_DB_URL SANDBOX_DB_PORT SANDBOX_EGRESS_EXTRA SANDBOX_PR_BASE SANDBOX_SIGN \
        SANDBOX_FINDINGS_CAP SANDBOX_FINDINGS_LABEL

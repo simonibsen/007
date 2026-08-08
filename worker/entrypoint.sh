@@ -37,9 +37,13 @@ git config --global --add safe.directory /workspace
 git -C /workspace config user.email "agent@007.local"
 git -C /workspace config user.name  "007 field agent"
 
-# 3) run the agent
-"$@"
+# 3) run the agent, wall-clock bounded (backstop to --max-turns). On overrun the
+# agent is killed but its work-in-progress stays in the tree — the auto-commit +
+# gate below then salvage it automatically (ship if green, skip if not).
+_at="${SANDBOX_AGENT_TIMEOUT:-1200}"
+timeout -k 30 "$_at" "$@"
 AGENT_RC=$?
+[ "$AGENT_RC" = 124 ] && echo "007: agent hit the ${_at}s wall-clock cap — salvaging its work-in-progress" >&2
 
 # If the agent raised a blocking question (a big design fork it couldn't resolve
 # from the brief), suspend: record needs_input, skip the commit + gate. The owner

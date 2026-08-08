@@ -97,7 +97,7 @@ RUN=(--rm --name "007-${SLUG}" --cap-add=NET_ADMIN --cap-add=NET_RAW
   -v "$HERE/worker/settings.json:/home/dev/.claude/settings.json:ro"
   -v "$HERE/worker/CLAUDE.md:/home/dev/.claude/CLAUDE.md:ro"
   -v "$HERE/skills/field-protocol:/home/dev/.claude/skills/field-protocol:ro"
-  -e SANDBOX_SETUP="${SANDBOX_SETUP:-}" -e SANDBOX_TEST="${SANDBOX_TEST:-}" -e SANDBOX_GATE_TIMEOUT="${SANDBOX_GATE_TIMEOUT:-}"
+  -e SANDBOX_SETUP="${SANDBOX_SETUP:-}" -e SANDBOX_TEST="${SANDBOX_TEST:-}" -e SANDBOX_GATE_TIMEOUT="${SANDBOX_GATE_TIMEOUT:-}" -e SANDBOX_AGENT_TIMEOUT="${SANDBOX_AGENT_TIMEOUT:-}"
   -e SANDBOX_ALLOW_DOMAINS="${SANDBOX_EGRESS_EXTRA:-}"
   -e SANDBOX_DB_HOST=host.docker.internal -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}"
   -e DATABASE_URL="$DB_URL" -e ENABLE_DB_TESTS=1 -e OTEL_ENABLED=false
@@ -109,7 +109,11 @@ if [ "$DETACH" = 1 ]; then RUN+=(-d); elif [ -t 1 ]; then RUN+=(-it); else RUN+=
 
 # CMD: SANDBOX_CMD overrides the agent (for validation); else Claude Code.
 if [ -n "${SANDBOX_CMD:-}" ]; then set -- bash -lc "$SANDBOX_CMD"
-else set -- claude --dangerously-skip-permissions; [ -n "$PROMPT" ] && set -- "$@" -p "$PROMPT"; fi
+else
+  # Cap agentic turns so a looping agent can't grind past "done" (surfaced by #214).
+  set -- claude --dangerously-skip-permissions --max-turns "${SANDBOX_MAX_TURNS:-80}"
+  [ -n "$PROMPT" ] && set -- "$@" -p "$PROMPT"
+fi
 
 echo "007 '$SLUG' → $CLONE · $BRANCH · DB=${DB_URL:-none}"
 exec docker run "${RUN[@]}" "$IMAGE" "$@"
