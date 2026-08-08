@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """Generate the 007 gun-barrel banner SVG.
 
-An original homage to the gun-barrel motif — NOT the copyrighted film frame:
-a clean white bore, spiral rifling swirling in the dark ring around it, a floor
-shadow, and our own generic suited-figure silhouette. Machine-generated rifling
-geometry; hand-tuned figure."""
+Original homage to the gun-barrel motif (NOT the film frame): white bore, spiral
+rifling swirling in the dark ring around it, floor shadow, and our own generic
+suited figure — built with anatomical volume (thick round-jointed limbs + a
+curved jacket), not thin primitives."""
 import math, os
 
 CX, CY = 168, 150
-R_IN, R_OUT = 56, 130      # rifling groove radial span
-TWIST = math.radians(100)  # how far each groove wraps (bigger -> more swirl)
+R_IN, R_OUT = 56, 130
+TWIST = math.radians(100)
 N_GROOVES = 13
 N_PTS = 18
-BORE_R = 86                # clean bright bore covers grooves inside this radius
+BORE_R = 86
 
 def groove_d():
     pts = []
@@ -28,16 +28,26 @@ step = 360 // N_GROOVES
 grooves = "\n".join('      <path d="%s" transform="rotate(%d)"/>' % (D, a)
                     for a in range(0, 360, step))
 
-# Our own generic suited figure: front-facing, wide athletic stance, pistol held
-# in front. Solid overlapping fills -> one silhouette. Not a trace of any photo.
-FIGURE = '''      <circle cx="0" cy="-53" r="9"/>
-      <path d="M-19,-40 Q-21,-43 -14,-43 L14,-43 Q21,-43 19,-40 L12,-2 L15,12 L-15,12 L-12,-2 Z"/>
-      <path d="M-15,10 L-2,11 L-21,68 L-32,65 Z"/>
-      <path d="M2,11 L15,10 L32,65 L21,68 Z"/>
-      <path d="M-18,-38 L-11,-37 L-1,-11 L-9,-7 Z"/>
-      <path d="M18,-38 L11,-37 L7,-12 L13,-10 Z"/>
-      <path d="M-6,-12 L9,-12 L9,-4 L-6,-3 Z"/>
-      <path d="M8,-14 L26,-13 L26,-8 L16,-8 L15,3 L9,3 L10,-8 L8,-8 Z"/>'''
+# Our own generic suited figure — front-facing, wide athletic stance, both arms
+# raised holding a pistol beside the head. Limbs are thick round-capped capsules
+# (real volume), the jacket is a curved fill; everything one colour -> a single
+# solid silhouette. Not a trace of any photo or specific pose.
+FIGURE = '''    <g fill="#0b0b0b" stroke="#0b0b0b" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M-2,-49 C-8,-49 -13,-47 -17,-43 C-22,-38 -23,-30 -22,-22 C-21,-13 -19,-3 -18,7 L-15,13 L16,13 L19,7 C20,-3 22,-13 23,-22 C24,-30 23,-38 17,-43 C13,-47 7,-49 1,-49 Z"/>
+      <path d="M9,7 L22,37" stroke-width="17"/>
+      <path d="M22,37 L33,67" stroke-width="13"/>
+      <path d="M-9,7 L-22,37" stroke-width="17"/>
+      <path d="M-22,37 L-33,67" stroke-width="13"/>
+      <path d="M32,67 L43,71" stroke-width="8"/>
+      <path d="M-32,67 L-43,71" stroke-width="8"/>
+      <ellipse cx="-5" cy="-58" rx="9.5" ry="10.5"/>
+      <path d="M-16,-41 L-18,-52" stroke-width="12"/>
+      <path d="M-18,-52 L6,-54" stroke-width="9"/>
+      <path d="M17,-41 L20,-52" stroke-width="12"/>
+      <path d="M20,-52 L10,-54" stroke-width="9"/>
+      <circle cx="9" cy="-54" r="6.5"/>
+      <path d="M8,-57 L24,-66 L27,-60 L11,-51 Z"/>
+    </g>'''
 
 SVG = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="900" height="300"
      role="img" aria-label="007 — license to operate. A sandboxed Claude Code agent fleet.">
@@ -66,10 +76,8 @@ SVG = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="9
   <!-- figure + floor shadow, kept inside the bore -->
   <g clip-path="url(#boreclip)">
     <g transform="translate({CX},{CY})">
-      <ellipse cx="0" cy="70" rx="50" ry="10" fill="#14151a" opacity="0.22"/>
-      <g fill="#0b0b0b">
+      <ellipse cx="0" cy="72" rx="46" ry="9" fill="#14151a" opacity="0.20"/>
 {FIGURE}
-      </g>
     </g>
   </g>
 
