@@ -80,3 +80,15 @@ settle every small choice yourself. Over-asking is as bad as guessing.
 (This is different from `findings.jsonl`, which is for *out-of-scope* bugs you
 note and keep working past. `questions.md` is a fork *inside* your task that you
 need answered to finish it.)
+
+## Flag the design calls you *do* make
+
+For a fork you *can* reasonably decide — reversible-ish, or one option is clearly
+better — make the call and keep going, but **don't make it silently.** Append your
+reasoning to **`.agent/decisions.md`**: what you chose, the alternative, and why.
+The owner sees these as a "Design calls" section on the PR and confirms them at
+review.
+
+Rule of thumb: **block (`questions.md`) if proceeding on the wrong choice would
+waste the run; flag (`decisions.md`) if you can proceed and a quick review catches
+a wrong call.** Small, obvious choices need neither — just make them.

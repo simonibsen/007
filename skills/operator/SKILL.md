@@ -86,3 +86,7 @@ it before dispatching.
   resume with `007 answer <task> "…"` (it continues from its work-in-progress).
   It's for *big* forks only — keep briefing well; the ask is a safety valve, not a
   substitute for settling what you can up front.
+- **The agent flags its judgment calls.** For forks it *can* decide, it proceeds
+  but records the call to `.agent/decisions.md`; M surfaces these as a "Design
+  calls" section in the PR for you to confirm at review. So: blocking forks →
+  `007 answer`; flag-and-proceed calls → just review them in the PR.

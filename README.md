@@ -128,8 +128,9 @@ Worker edits + tests in its box → commits (unsigned, throwaway identity) → o
 gate that passes within its timeout, drops `.agent/handoff.json`. If the agent
 couldn't commit, the worker **auto-commits** so nothing is stranded. The supervisor
 fetches that branch, **re-runs the gate**, `rebase -f --gpg-sign`s it with **your**
-key **and resets the author to you**, pushes, opens the PR, and files any
-`.agent/findings.jsonl` as issues. You review PRs, not permissions.
+key **and resets the author to you**, pushes, opens the PR (surfacing the agent's flagged **design calls** from
+`.agent/decisions.md`), and files any `.agent/findings.jsonl` as issues. You
+review PRs, not permissions.
 
 ## Status
 

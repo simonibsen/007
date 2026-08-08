@@ -76,11 +76,20 @@ process() {
         else
           # gh infers the repo from the working dir's origin; `gh -R <path>` is wrong
           # (that flag wants OWNER/REPO). cd into the repo and surface the real result.
-          local _title _out
+          local _title _out _body
           _title="$(git -C "$wt" log -1 --format='%s' 2>/dev/null | cut -c1-72)"
           [ -z "$_title" ] && _title="$(printf '%s' "${summary:-$branch}" | head -1 | cut -c1-72)"
+          # Surface the agent's flagged design calls (flag-don't-guess) in the PR
+          # body, so the owner confirms them at review.
+          _body="${summary:-Automated by a 007 field agent.}"
+          if [ -s "$clone/.agent/decisions.md" ]; then
+            _body="$_body
+
+## Design calls (please confirm)
+$(cat "$clone/.agent/decisions.md")"
+          fi
           if _out="$(cd "$MAIN" && gh pr create --head "$branch" --base "$BASE" \
-                       --title "$_title" --body "${summary:-Automated by a 007 field agent.}" 2>&1)"; then
+                       --title "$_title" --body "$_body" 2>&1)"; then
             echo "[pr] opened $branch -> $_out"
           else
             case "$_out" in
