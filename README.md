@@ -150,6 +150,14 @@ guessing — it writes the question and suspends (`needs_input`); you answer and
 ```
 Reserve it for big forks — the brief should still settle everything you can.
 
+**Enter the box.** Debug a task's environment, or drive Claude interactively inside it:
+```bash
+./007 shell fix-210            # a bash shell in the worker's box (clone · venv · dev DB)
+./007 shell fix-210 --locked   # ...with the agent's fail-closed firewall reproduced
+./007 shell fix-210 --agent    # interactive Claude in the box (still gated + shipped by M)
+```
+For debugging a stuck task, running the gate by hand, or present-human / exploratory work.
+
 ## Driving it from a Claude Code session
 
 The `skills/operator` skill teaches a host Claude Code session the whole

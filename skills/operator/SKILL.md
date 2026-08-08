@@ -90,3 +90,8 @@ it before dispatching.
   but records the call to `.agent/decisions.md`; M surfaces these as a "Design
   calls" section in the PR for you to confirm at review. So: blocking forks →
   `007 answer`; flag-and-proceed calls → just review them in the PR.
+- **Enter the box.** `007 shell <task>` drops you into the worker's environment
+  (clone at `/workspace`, venv, dev DB) to debug or run the gate by hand;
+  `--locked` reproduces the fail-closed firewall; `--agent` runs Claude
+  *interactively* in the box (still ends in gate → handoff → M). For debugging,
+  or present-human / exploratory work — not the fire-and-forget default.

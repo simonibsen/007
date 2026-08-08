@@ -6,6 +6,8 @@
 #   007 <task> ["prompt"]            # attached
 #   007 --detach <task> ["prompt"]   # fire-and-forget (fleet)
 #   007 status | logs <task> | stop <task>
+#   007 shell <task> [--locked|--agent]   # enter the box: debug bash, or interactive Claude
+#   007 questions <task> | answer <task> ["text"]   # agent paused on a fork; answer + resume
 #   007 init [dir]                   # scaffold 007.conf into another repo
 #
 # Host auth (supply any one): ANTHROPIC_API_KEY (API billing) · CLAUDE_CODE_OAUTH_TOKEN
@@ -45,6 +47,40 @@ case "${1:-}" in
     if [ -n "${3:-}" ]; then printf '%s\n' "$3" > "$_c/.agent/answers.md"
     else echo "Type your answer, then Ctrl-D:"; cat > "$_c/.agent/answers.md"; fi
     echo "answer recorded — resuming $_t"; exec "$0" "$_t";;
+  shell)
+    _sl="${2:?usage: shell <task> [--locked|--agent]}"; _sl="${_sl//[^a-zA-Z0-9_-]/_}"
+    _clone="$SANDBOX_HOME/$REPO_NAME/$_sl"
+    [ -d "$_clone/.git" ] || { echo "no clone for $2 — dispatch it first"; exit 1; }
+    _mode="${3:-}"
+    if [ "$_mode" = "--agent" ]; then
+      # Interactive Claude inside the contained box: the normal agent flow
+      # (firewall, venv, and on exit auto-commit → gate → handoff) but
+      # conversational (no -p). Needs a real terminal.
+      [ -t 1 ] || { echo "shell --agent needs an interactive terminal"; exit 1; }
+      echo "007: interactive agent in $2's box — contained; on exit → gate → handoff → M can ship"
+      exec "$0" "$2"
+    fi
+    # Debug shell: a bash prompt in the worker's environment (/workspace = clone,
+    # venv on PATH, dev DB reachable). Open egress by default (you're the trusted
+    # operator); --locked reproduces the agent's fail-closed firewall. A live agent
+    # container is attached to; otherwise a fresh box runs on the persistent clone.
+    if docker ps -q --filter "name=007-$_sl" | grep -q .; then
+      echo "007: attaching to running 007-$_sl"; exec docker exec -it -w /workspace "007-$_sl" bash
+    fi
+    DB_URL="${SANDBOX_DB_URL:-}"; DB_URL="${DB_URL//%TASK%/$_sl}"
+    SHELL_RUN=(-it --rm --add-host=host.docker.internal:host-gateway
+      -v "$_clone:/workspace:rw" -v "$VENV_VOL:/opt/venv" -w /workspace
+      -e DATABASE_URL="$DB_URL" -e ENABLE_DB_TESTS=1 -e OTEL_ENABLED=false)
+    SHELL_INIT='export PATH=/opt/venv/bin:$PATH PYTHONPATH=/workspace/src; git config --global --add safe.directory /workspace 2>/dev/null'
+    if [ "$_mode" = "--locked" ]; then
+      SHELL_RUN+=(--cap-add=NET_ADMIN --cap-add=NET_RAW
+        -v "$HERE/worker/init-firewall.sh:/usr/local/bin/init-firewall.sh:ro"
+        -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}" -e SANDBOX_ALLOW_DOMAINS="${SANDBOX_EGRESS_EXTRA:-}")
+      SHELL_INIT='sudo /usr/local/bin/init-firewall.sh host.docker.internal "$SANDBOX_DB_PORT" "$SANDBOX_ALLOW_DOMAINS" >&2; '"$SHELL_INIT"
+    fi
+    echo "007: debug shell in $2's box — /workspace = clone · venv on PATH · DB=${DB_URL:-none}${_mode:+ · $_mode}"
+    exec docker run "${SHELL_RUN[@]}" --entrypoint bash "$IMAGE" -c "$SHELL_INIT; exec bash"
+    ;;
 esac
 
 DETACH=0; [ "${1:-}" = "--detach" ] && { DETACH=1; shift; }
