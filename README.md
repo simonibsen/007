@@ -1,3 +1,8 @@
+<p align="center">
+  <img src="docs/gunbarrel.svg" width="820"
+       alt="007 — a sandboxed Claude Code agent fleet; run --dangerously-skip-permissions, safely">
+</p>
+
 # 007
 
 Run Claude Code agents **fast, unattended, and in parallel** — safely — by putting
