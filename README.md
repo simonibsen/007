@@ -1,6 +1,6 @@
 <p align="center">
-  <img src="docs/gunbarrel.svg" width="820"
-       alt="007 — a sandboxed Claude Code agent fleet; run --dangerously-skip-permissions, safely">
+  <img src="docs/banner.svg" width="820"
+       alt="007 — license to operate. A sandboxed Claude Code agent fleet; run --dangerously-skip-permissions, safely.">
 </p>
 
 # 007

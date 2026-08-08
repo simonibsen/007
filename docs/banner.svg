@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 560" width="1080" height="560"
+     role="img" aria-label="007 — license to operate. A sandboxed Claude Code agent fleet; run --dangerously-skip-permissions, safely.">
+  <rect width="1080" height="560" fill="#0b0b0d"/>
+  <g font-family="'Helvetica Neue',Arial,sans-serif">
+    <text x="112" y="120" font-size="35" font-weight="600" letter-spacing="14" fill="#b11226">LICENSE TO OPERATE</text>
+    <text x="104" y="352" font-size="232" font-weight="800" letter-spacing="4" fill="#ececee">007</text>
+    <text x="116" y="452" font-size="33" letter-spacing="0.4" fill="#8f9096">A sandboxed Claude Code agent fleet — run</text>
+    <text x="116" y="506" font-size="33" letter-spacing="0.4" fill="#8f9096"><tspan font-family="ui-monospace,Menlo,Consolas,monospace" fill="#cfd2d8">--dangerously-skip-permissions</tspan>, safely.</text>
+  </g>
+</svg>
