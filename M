@@ -75,6 +75,11 @@ process() {
     fi
   fi
   local wt; wt="$(mktemp -d)"
+  # Refresh origin/* first. The rebase base is origin/$BASE and the push uses
+  # --force-with-lease against origin/$branch, but so far we've only fetched from the
+  # clone — after main (or the PR branch) advances on the remote, a stale lease makes the
+  # push refuse. Best-effort: a fetch failure just leaves the old refs (push fails as before).
+  git -C "$MAIN" fetch -q origin 2>/dev/null || true
   git -C "$MAIN" fetch -q "$clone" "${branch}:refs/sandbox/${branch##*/}" 2>/dev/null \
     || { echo "[err] fetch failed $branch"; rm -rf "$wt"; return; }
   git -C "$MAIN" worktree add -q --detach "$wt" "refs/sandbox/${branch##*/}"
