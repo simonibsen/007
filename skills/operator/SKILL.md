@@ -30,7 +30,8 @@ Paths below assume the 007 checkout is at `~/src/007` — adjust if yours differ
    ~/src/007/007 --detach <task> "<brief>"     # fire-and-forget (build a fleet)
    ```
 5. **Ship:** `~/src/007/M --once` (one sweep) or `~/src/007/M` (daemon). It
-   re-runs the gate, signs + authors with your key, pushes, opens the PR, and
+   re-checks (smoke + drift), signs + authors with your key, pushes, opens the PR
+   (titled from the agent's summary, with a small provenance link back to 007), and
    files `.agent/findings.jsonl` as issues.
 
 Operate: `007 status` · `007 logs <task>` · `007 stop <task>`.
@@ -49,31 +50,69 @@ you dispatch.** A good brief gives:
 - **Acceptance criteria** and the **files in scope** ("keep it minimal; don't
   touch unrelated files").
 
-The container's `field-protocol` skill already handles the rest — commit, write
-`.agent/summary.txt`, don't push (expected), stay in scope, and log out-of-scope
-bugs to `.agent/findings.jsonl`. So your brief carries only the task.
+The container's `field-protocol` skill already handles the rest — commit, write a
+PR-ready `.agent/summary.txt`, leave `.agent/progress` breadcrumbs, don't push
+(expected), stay in scope, and log out-of-scope bugs to `.agent/findings.jsonl`. So
+your brief carries only the task.
 
 **Rule of thumb:** if you couldn't hand the brief to a competent new engineer and
 expect the right diff back *without a conversation*, it's underspecified — tighten
 it before dispatching.
 
+## Size the fleet to the host
+
+The heavy moment isn't the agent (Claude coding is light, API-bound) — it's the
+**gate**: each worker's test run re-inits a DB and loads the whole suite. Fire many
+`--detach` agents at once and their gate-spikes land together and starve the host —
+a memory-starved box flakes tests and times agents out.
+
+- **Gauge first:** cores, free RAM, the container-VM allocation, and how many
+  `007-` containers are already live (`docker ps`).
+- **Size to the gate, not the agent:** on a modest host a DB-backed suite wants only
+  ~2–3 concurrent gates. Cap the fleet accordingly and dispatch in waves, not all at
+  once.
+- **Don't compete with your own fleet:** don't run a manual re-gate (`007 shell …`
+  running the suite) alongside a live fleet on a small host.
+
+The **gate semaphore** is the backstop for when you forget: gates serialize across
+the fleet via a shared lock (`SANDBOX_GATE_LOCK_WAIT`, default 1800s; `0` allows
+parallel gates on a capable host), so an oversubscribed host queues instead of
+thrashing.
+
+## Enter the box (debug, or drive interactively)
+
+`007 shell <task>` drops you into the worker's exact environment — the clone at
+`/workspace`, the cached venv on `PATH`, the per-worker dev DB reachable — to debug a
+stuck task, run the gate by hand, or poke the database. A live agent container is
+attached to; otherwise a fresh box runs on the persistent clone.
+
+- `007 shell <task>` — a bash shell (open egress, so you can `pip install` a debug tool).
+- `007 shell <task> --locked` — same, but reproducing the agent's fail-closed firewall,
+  to see exactly what the agent could and couldn't reach.
+- `007 shell <task> --agent` — run Claude *interactively* in the box: a safe REPL for a
+  `--dangerously-skip-permissions` agent. On exit it still flows through auto-commit →
+  gate → handoff, so M can ship it.
+
+Reach for it on a stuck / `needs_input` / `salvaged` task, or for exploratory,
+present-human work — not the fire-and-forget default.
+
 ## Config & gotchas
 
 - One per-project file, `007.conf` (`007 init` scaffolds it): deps build, test
-  gate + `SANDBOX_GATE_TIMEOUT`, per-worker DB (`%TASK%`), egress allowlist, sign
-  policy, findings cap/label.
+  gate + `SANDBOX_GATE_TIMEOUT`, worker cap `SANDBOX_AGENT_TIMEOUT`, gate serialization
+  `SANDBOX_GATE_LOCK_WAIT`, per-worker DB (`%TASK%`), egress allowlist, sign policy,
+  findings cap/label.
 - Build the image with your **host UID/GID** or the clone's files mismatch
   ("dubious ownership").
 - Each worker is fully isolated (own clone, branch `work/<task>`, container, test
-  DB `…_ws_<task>`) — safe to run many in parallel.
+  DB `…_ws_<task>`) — safe to run many in parallel (but mind the gate load above).
 - A hung or firewall-blocked gate **fails closed** at the timeout; M skips any
   handoff whose gate isn't green.
 - **Scope the gate (`SANDBOX_TEST`) broad enough to cover collateral edits.** A
   correct fix often must also update an *existing* test that encoded the old
   behavior — a single-file gate won't run it, so the handoff goes green without
   verifying the change. Prefer a topic filter (`pytest -k "exchange or
-  fundamental"`) over one named file, so the gate covers whatever the agent
-  reasonably had to touch.
+  fundamental"`) over one named file.
 - **DDL needs explicit owner approval — always.** All schema changes (tables,
   columns, indexes, migrations) require the owner's sign-off BEFORE dispatch.
   Settle and approve the schema DESIGN with the owner first, then put the approved
@@ -84,17 +123,10 @@ it before dispatching.
   pre-decide, the agent **pauses** (`needs_input`) and writes a question instead of
   guessing. Surface it with `007 status` / `007 questions <task>`, and answer +
   resume with `007 answer <task> "…"` (it continues from its work-in-progress).
-  It's for *big* forks only — keep briefing well; the ask is a safety valve, not a
-  substitute for settling what you can up front.
+  It's for *big* forks only — keep briefing well.
 - **The agent flags its judgment calls.** For forks it *can* decide, it proceeds
   but records the call to `.agent/decisions.md`; M surfaces these as a "Design
-  calls" section in the PR for you to confirm at review. So: blocking forks →
-  `007 answer`; flag-and-proceed calls → just review them in the PR.
-- **Enter the box.** `007 shell <task>` drops you into the worker's environment
-  (clone at `/workspace`, venv, dev DB) to debug or run the gate by hand;
-  `--locked` reproduces the fail-closed firewall; `--agent` runs Claude
-  *interactively* in the box (still ends in gate → handoff → M). For debugging,
-  or present-human / exploratory work — not the fire-and-forget default.
+  calls" section in the PR for you to confirm at review.
 - **Progress is visible; salvage is honest.** The agent drops milestone breadcrumbs
   to `.agent/progress` (`diagnosed → implemented → tests-written → ready`); `007
   status` shows the live phase. If the wall-clock cap cuts a run off, it's tagged

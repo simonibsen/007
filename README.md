@@ -14,8 +14,16 @@ Generic core + one per-project config (`007.conf`), so the mechanism drops into
 any repo. Standalone and MIT-licensed; first proven end-to-end on the gefion
 codebase.
 
+**You drive it from a Claude Code session, not the terminal.** The `/007` skill
+turns *"fix #212"* into a written brief, a dispatched contained agent, and a shipped
+PR via M — you supervise, you don't hand-run the plumbing. The `./007` and `M`
+commands throughout this README are the machinery that skill drives.
+
 ## Key features
 
+- **Driven from a Claude Code session.** The `/007` skill runs the whole prep →
+  brief → dispatch → ship loop from chat — you describe the issue and review the PR;
+  the CLI is the substrate it drives.
 - **Whole agent in a firewalled box.** Each field agent runs
   `--dangerously-skip-permissions` inside its own container — free to edit, run
   tests, and commit, behind **default-deny egress** (only the Anthropic API + your
@@ -43,6 +51,25 @@ codebase.
   travel with it: `operator` (drive the fleet + write briefs) and `field-protocol`
   (the agent's house rules). Auth via a Claude subscription token or an API key.
   Self-hosted, ~300 lines of auditable bash, MIT.
+
+## The main interface — the `/007` skill
+
+You rarely type the CLI by hand. The **`skills/operator`** skill teaches a host
+Claude Code session the whole `prep → brief → dispatch → ship` workflow — how to
+turn an issue into a brief a fire-and-forget agent can execute, dispatch the fleet,
+and ship each result via M. Activate it once:
+
+```bash
+ln -s ~/src/007/skills/operator ~/.claude/skills/007   # then `/007` in any session
+```
+
+Then, in any Claude Code session on the repo, run `/007` and say what you want
+fixed — the skill writes the brief, dispatches the contained agent, and hands the
+result to M for signing + the PR. (The `field-protocol` skill is separate — it's
+mounted into the *container* for the agent, not installed on your host.)
+
+The `./007` and `M` commands in the rest of this README are exactly what the skill
+drives; reach for them directly when you want manual control.
 
 ## The name — 007, M, Q (and how it maps to the design)
 
@@ -104,7 +131,7 @@ docker build -t 007-worker --build-arg UID=$(id -u) --build-arg GID=$(id -g) wor
 # Dispatch a field agent on a task (attached: streams to your terminal).
 ./007 fix-210 "Fix #210: enforce max_positions in the backtest engine. TDD."
 
-# Ship it — the supervisor re-runs the gate, re-signs with your key, opens the PR.
+# Ship it — M re-checks (smoke + drift), re-signs with your key, opens the PR.
 ./M --once
 ```
 
@@ -162,19 +189,6 @@ Reserve it for big forks — the brief should still settle everything you can.
 ./007 shell fix-210 --agent    # interactive Claude in the box (still gated + shipped by M)
 ```
 For debugging a stuck task, running the gate by hand, or present-human / exploratory work.
-
-## Driving it from a Claude Code session
-
-The `skills/operator` skill teaches a host Claude Code session the whole
-`prep → brief → dispatch → M` workflow — including how to write a brief a
-fire-and-forget agent can execute without design input. Activate it:
-
-```bash
-ln -s ~/src/007/skills/operator ~/.claude/skills/007   # then `/007` in any session
-```
-
-(The `field-protocol` skill is separate — it's mounted into the *container* for
-the agent, not installed on your host.)
 
 ## Adopt it in another project
 
