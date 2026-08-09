@@ -185,10 +185,15 @@ point, don't make a change you believe is incorrect — say why in .agent/decisi
       -q '[.statusCheckRollup[]?|select(.conclusion=="FAILURE")|.name]|join(", ")') 2>/dev/null )"
     [ -n "$_failed" ] || { echo "pr-fix: no failed checks for $_b (green) — nothing to fix"; exit 2; }
     # Pull a tail of the failed workflow run's log so the agent sees the actual errors.
+    # ( ... | head ) closes the pipe early -> SIGPIPE upstream; `|| true` keeps pipefail+set-e
+    # from turning that into a 141 abort (the partial capture is exactly what we want).
     _rid="$( (cd "$REPO" && gh run list --branch "$_b" -L 8 --json databaseId,conclusion \
       -q '[.[]|select(.conclusion=="failure")][0].databaseId // empty') 2>/dev/null )"
-    _log=""; [ -n "$_rid" ] && _log="$( (cd "$REPO" && gh run view "$_rid" --log-failed 2>/dev/null) \
-      | grep -iE 'FAILED|ERROR|assert|Traceback|Exception|E   ' | head -40 )"
+    _log=""
+    if [ -n "$_rid" ]; then
+      _log="$( ( (cd "$REPO" && gh run view "$_rid" --log-failed 2>/dev/null) \
+        | grep -iE 'FAILED|ERROR|assert|Traceback|Exception|E   ' | head -40 ) || true )"
+    fi
     _brf="$(cat "$_c/.agent/brief.md" 2>/dev/null)"
     _p="$_brf
 
