@@ -27,7 +27,16 @@ in addition to the project's own `CLAUDE.md`.
 2. **Commit** your work locally with a clear Conventional-Commit message. (If you
    truly cannot commit, the container auto-commits your changes as a backstop —
    but always try to commit yourself.)
-3. **Write a PR-ready summary** to `.agent/summary.txt` — the handler uses it verbatim as
+3. **Proofread your own diff — one pass.** Before you hand off, read your diff *against the
+   brief* once, to catch the sloppiness a reviewer shouldn't have to: **scope** (does it do
+   exactly what the brief asked — nothing more, nothing less?), **tests** (would they fail if
+   you reverted the fix — not tautological, not asserting a mock?), **debris** (leftover debug
+   prints, dead code, commented-out experiments?), **minimal** (did you drift into an unrelated
+   refactor?). Fix what it surfaces and commit. This is a *proofread, not a rewrite* — do **not**
+   add changes the brief didn't ask for, and do it **once** (you're a poor judge of your own
+   work — don't loop on it). An independent reviewer still sees your diff after handoff; this
+   just spares you both the obvious stuff.
+4. **Write a PR-ready summary** to `.agent/summary.txt` — the handler uses it verbatim as
    the PR **title + description**. Line 1: a Conventional-Commit subject (e.g. `fix(cli):
    stop re-deriving the OTEL flag`). Then a blank line and a short **high-level** paragraph
    — what changed and *why* — so a reviewer gets the point before opening the diff.
