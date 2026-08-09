@@ -212,6 +212,35 @@ in seconds); a hung or firewall-blocked gate fails closed at the timeout.
 
 ## The flow
 
+```mermaid
+flowchart TD
+    Q["Q — drafts the brief<br/>007 brief (read-only)"]
+    HUMAN["You — review the PR<br/>CI gates the merge"]
+
+    subgraph box["firewalled container — no keys, fail-closed egress"]
+      direction TB
+      FA["007 field agent<br/>skip-permissions: edit, commit, .agent/progress"]
+      GATE["gate — run the test suite<br/>serialized by the semaphore, salvage on timeout"]
+      REV["independent reviewer, read-only<br/>writes .agent/review.md"]
+    end
+
+    subgraph host["host — M holds your keys"]
+      M["M — re-sign as owner, push,<br/>open PR with review + design calls + findings"]
+    end
+
+    Q -->|dispatch| FA
+    FA -.->|"needs_input / decisions"| Q
+    FA --> GATE
+    GATE -->|"green handoff"| M
+    M -->|"run reviewer (default)"| REV
+    REV -->|review.md| M
+    M -->|PR| HUMAN
+    REV -.->|"request-changes → revise (proposed)"| FA
+```
+
+*Solid = the ship path; dashed = the escalations back to you, and the proposed
+review→revise loop. Everything in the box is contained — no keys, fail-closed egress.*
+
 Worker edits + tests in its box → commits (unsigned, throwaway identity) → on a
 gate that passes within its timeout, drops `.agent/handoff.json`. If the agent
 couldn't commit, the worker **auto-commits** so nothing is stranded. An agent is
