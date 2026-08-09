@@ -27,7 +27,10 @@ in addition to the project's own `CLAUDE.md`.
 2. **Commit** your work locally with a clear Conventional-Commit message. (If you
    truly cannot commit, the container auto-commits your changes as a backstop —
    but always try to commit yourself.)
-3. **Write a one-line summary** of what you changed to `.agent/summary.txt`.
+3. **Write a PR-ready summary** to `.agent/summary.txt` — the handler uses it verbatim as
+   the PR **title + description**. Line 1: a Conventional-Commit subject (e.g. `fix(cli):
+   stop re-deriving the OTEL flag`). Then a blank line and a short **high-level** paragraph
+   — what changed and *why* — so a reviewer gets the point before opening the diff.
 
 ## Leave a breadcrumb — `.agent/progress`
 
