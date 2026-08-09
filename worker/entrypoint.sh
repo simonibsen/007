@@ -74,14 +74,22 @@ fi
 GATE_OK=false
 if [ -n "${SANDBOX_TEST:-}" ]; then
   _gt="${SANDBOX_GATE_TIMEOUT:-900}"
+  _gw="${SANDBOX_GATE_LOCK_WAIT:-1800}"
   echo "007: running gate (timeout ${_gt}s)…" >&2
-  # Wall-clock bound so a hung or firewall-blocked test can't stall the handoff.
-  # -k 10: SIGKILL 10s after SIGTERM if the gate ignores the term. 124 = timed out.
-  if timeout -k 10 "$_gt" bash -c "$SANDBOX_TEST"; then
-    GATE_OK=true
-  elif [ $? -eq 124 ]; then
-    echo "007: gate TIMED OUT after ${_gt}s — failing closed" >&2
-  fi
+  # Fleet-shared gate semaphore. /opt/venv is a volume shared across every worker,
+  # so a flock there serializes the heavy test runs: N gates firing at once (each
+  # re-inits a DB and loads the whole suite) would starve the host. Same cross-fleet
+  # lock the one-time dep build uses above. Best-effort — after _gw seconds without a
+  # slot, run anyway rather than deadlock the fleet (SANDBOX_GATE_LOCK_WAIT=0 disables
+  # serialization entirely). The gate still fails closed on SANDBOX_GATE_TIMEOUT.
+  _rc=0
+  (
+    flock -w "$_gw" 9 || echo "007: no gate slot within ${_gw}s — running anyway" >&2
+    # -k 10: SIGKILL 10s after SIGTERM if the gate ignores the term. 124 = timed out.
+    timeout -k 10 "$_gt" bash -c "$SANDBOX_TEST"
+  ) 9>/opt/venv/.gate.lock || _rc=$?
+  if [ "$_rc" = 0 ]; then GATE_OK=true
+  elif [ "$_rc" = 124 ]; then echo "007: gate TIMED OUT after ${_gt}s — failing closed" >&2; fi
 else
   GATE_OK=true
 fi

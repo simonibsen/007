@@ -15,6 +15,12 @@
 # stall the handoff. Default 900; raise for a slow full-suite gate.
 : "${SANDBOX_GATE_TIMEOUT=900}"
 
+# Gate semaphore: gates serialize across the fleet (a flock on the shared venv volume)
+# so N heavy test runs can't starve the host — each worker waits up to this many
+# seconds for a slot, then runs anyway. Set to 0 to disable (allow parallel gates on
+# a host that can feed them).
+: "${SANDBOX_GATE_LOCK_WAIT=1800}"
+
 # Agent bounds (so a looping agent can't grind past "done" and burn tokens): cap
 # agentic turns and wall-clock seconds. On EITHER cap the agent's work-in-progress
 # is auto-committed + gated (salvaged), never lost — shipped if green, skipped if not.
