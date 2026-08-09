@@ -21,6 +21,11 @@
 # a host that can feed them).
 : "${SANDBOX_GATE_LOCK_WAIT=1800}"
 
+# Independent review: M runs a read-only reviewer over each green handoff before opening
+# the PR and folds the verdict into the PR body (advisory, NOT a gate). Default on; set to
+# 0 to hand it back to you (review the PR yourself). Needs host auth in M's environment.
+: "${SANDBOX_REVIEW=1}"
+
 # Agent bounds (so a looping agent can't grind past "done" and burn tokens): cap
 # agentic turns and wall-clock seconds. On EITHER cap the agent's work-in-progress
 # is auto-committed + gated (salvaged), never lost — shipped if green, skipped if not.

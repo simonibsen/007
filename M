@@ -62,6 +62,18 @@ process() {
     echo "[skip] $branch — $why"; mv "$hf" "$hf.skipped"; return
   fi
   echo "[handoff] $branch — re-signing + pushing"
+  # Independent review — default ON (SANDBOX_REVIEW=0 hands it back to you to review the
+  # PR yourself). Generate it unless the operator already ran `007 review`. Advisory: it
+  # rides in the PR body, it does NOT block the ship. Needs host auth; skips cleanly if absent.
+  if [ "${SANDBOX_REVIEW:-1}" != 0 ] && [ ! -s "$clone/.agent/review.md" ]; then
+    if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}${ANTHROPIC_API_KEY:-}" ]; then
+      echo "[review] $branch — running independent reviewer"
+      ( cd "$MAIN" && "$HERE/007" review "${branch##*/}" ) >/dev/null 2>&1 \
+        || echo "[review] reviewer errored — shipping without it"
+    else
+      echo "[review] $branch — review on but no host auth in M's env; skipping (SANDBOX_REVIEW=0 to silence)"
+    fi
+  fi
   local wt; wt="$(mktemp -d)"
   git -C "$MAIN" fetch -q "$clone" "${branch}:refs/sandbox/${branch##*/}" 2>/dev/null \
     || { echo "[err] fetch failed $branch"; rm -rf "$wt"; return; }
@@ -98,6 +110,12 @@ process() {
 
 ## Design calls (please confirm)
 $(cat "$clone/.agent/decisions.md")"
+          fi
+          if [ -s "$clone/.agent/review.md" ]; then   # 007 review output, if the operator ran it
+            _body="$_body
+
+## Independent review (007)
+$(cat "$clone/.agent/review.md")"
           fi
           _prov="---
 <sub>Produced by a [007](https://github.com/simonibsen/007) field agent.</sub>"

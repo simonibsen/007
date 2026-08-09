@@ -24,6 +24,11 @@ commands throughout this README are the machinery that skill drives.
 - **Driven from a Claude Code session.** The `/007` skill runs the whole prep →
   brief → dispatch → ship loop from chat — you describe the issue and review the PR;
   the CLI is the substrate it drives.
+- **Read-only advisor agents.** `007 brief` has Q draft an execution-ready brief from an
+  issue; and by default M runs an independent reviewer over each field agent's diff before
+  the PR and folds the verdict in — advisory, not a gate (`SANDBOX_REVIEW=0` hands it back
+  to you). Both contained, both produce a document, so you verify before you dispatch and
+  again before you ship.
 - **Whole agent in a firewalled box.** Each field agent runs
   `--dangerously-skip-permissions` inside its own container — free to edit, run
   tests, and commit, behind **default-deny egress** (only the Anthropic API + your
@@ -206,6 +211,35 @@ allowlist, sign/push policy, and findings cap/label. The core stays generic; see
 in seconds); a hung or firewall-blocked gate fails closed at the timeout.
 
 ## The flow
+
+```mermaid
+flowchart TD
+    Q["Q — drafts the brief<br/>007 brief (read-only)"]
+    HUMAN["You — review the PR<br/>CI gates the merge"]
+
+    subgraph box["firewalled container — no keys, fail-closed egress"]
+      direction TB
+      FA["007 field agent<br/>skip-permissions: edit, commit, .agent/progress"]
+      GATE["gate — run the test suite<br/>serialized by the semaphore, salvage on timeout"]
+      REV["independent reviewer, read-only<br/>writes .agent/review.md"]
+    end
+
+    subgraph host["host — M holds your keys"]
+      M["M — re-sign as owner, push,<br/>open PR with review + design calls + findings"]
+    end
+
+    Q -->|dispatch| FA
+    FA -.->|"needs_input / decisions"| Q
+    FA --> GATE
+    GATE -->|"green handoff"| M
+    M -->|"run reviewer (default)"| REV
+    REV -->|review.md| M
+    M -->|PR| HUMAN
+    REV -.->|"request-changes → 007 revise (you trigger)"| FA
+```
+
+*Solid = the ship path; dashed = the escalations back to you, and the proposed
+review→revise loop. Everything in the box is contained — no keys, fail-closed egress.*
 
 Worker edits + tests in its box → commits (unsigned, throwaway identity) → on a
 gate that passes within its timeout, drops `.agent/handoff.json`. If the agent

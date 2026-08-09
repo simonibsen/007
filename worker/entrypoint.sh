@@ -15,7 +15,8 @@ if ! sudo /usr/local/bin/init-firewall.sh \
 fi
 
 # Build the shared dep env once; flock serializes concurrent first-runs in a fleet.
-if [ -n "${SANDBOX_SETUP:-}" ] && [ ! -e /opt/venv/.ready ]; then
+# Advisor agents (brief/review) are read-only and need no deps — skip the build.
+if [ -z "${SANDBOX_ADVISOR:-}" ] && [ -n "${SANDBOX_SETUP:-}" ] && [ ! -e /opt/venv/.ready ]; then
   ( flock 9
     if [ ! -e /opt/venv/.ready ]; then
       echo "007: building dependency env (first run only)…" >&2
@@ -44,6 +45,13 @@ _at="${SANDBOX_AGENT_TIMEOUT:-1200}"
 timeout -k 30 "$_at" "$@"
 AGENT_RC=$?
 [ "$AGENT_RC" = 124 ] && echo "007: agent hit the ${_at}s wall-clock cap — salvaging its work-in-progress" >&2
+
+# Advisor mode (brief/review): the agent produced a document, not a diff — no
+# questions / commit / gate / handoff. Its output is .agent/<mode>.md for the operator.
+if [ -n "${SANDBOX_ADVISOR:-}" ]; then
+  echo "007: advisor ($SANDBOX_ADVISOR) done (rc=$AGENT_RC) — see .agent/$SANDBOX_ADVISOR.md" >&2
+  exit 0
+fi
 
 # If the agent raised a blocking question (a big design fork it couldn't resolve
 # from the brief), suspend: record needs_input, skip the commit + gate. The owner
