@@ -26,6 +26,13 @@
 # 0 to hand it back to you (review the PR yourself). Needs host auth in M's environment.
 : "${SANDBOX_REVIEW=1}"
 
+# PR-feedback loop (`007 pr-fix` / `007 pr-watch`): when a shipped PR's CI fails, pr-fix
+# re-dispatches the field agent with the failing logs + its original brief to fix it, then
+# M re-ships. Bounded to this many fix rounds per PR before it's left for you. pr-watch is
+# the auto-loop (merge greens, pr-fix reds); it gives up on a task after PR_WATCH_TIMEOUT s.
+: "${SANDBOX_PR_FIX_MAX=2}"
+: "${SANDBOX_PR_WATCH_TIMEOUT=7200}"
+
 # Agent bounds (so a looping agent can't grind past "done" and burn tokens): cap
 # agentic turns and wall-clock seconds. On EITHER cap the agent's work-in-progress
 # is auto-committed + gated (salvaged), never lost — shipped if green, skipped if not.
@@ -55,4 +62,4 @@
 
 export SANDBOX_SETUP SANDBOX_TEST SANDBOX_GATE_TIMEOUT SANDBOX_MAX_TURNS SANDBOX_AGENT_TIMEOUT \
        SANDBOX_DB_URL SANDBOX_DB_PORT SANDBOX_EGRESS_EXTRA SANDBOX_PR_BASE SANDBOX_SIGN \
-       SANDBOX_FINDINGS_CAP SANDBOX_FINDINGS_LABEL
+       SANDBOX_FINDINGS_CAP SANDBOX_FINDINGS_LABEL SANDBOX_PR_FIX_MAX SANDBOX_PR_WATCH_TIMEOUT
