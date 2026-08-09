@@ -111,23 +111,47 @@ process() {
 ## Design calls (please confirm)
 $(cat "$clone/.agent/decisions.md")"
           fi
-          if [ -s "$clone/.agent/review.md" ]; then   # 007 review output, if the operator ran it
+          _draft=""
+          if [ -s "$clone/.agent/review.md" ]; then   # 007 review output (M-run by default, or operator-run)
             _body="$_body
 
 ## Independent review (007)
 $(cat "$clone/.agent/review.md")"
+            # Verdict is one line in the reviewer template (approve / request-changes / block).
+            # If it's not an approve, open the PR as a DRAFT (advisory — still ships, still yours
+            # to decide) and tell the owner how to act on it.
+            if grep -iqE 'verdict.*(request[ -]changes|block)' "$clone/.agent/review.md"; then
+              _draft="--draft"
+              _body="$_body
+
+> **The reviewer requested changes — opened as a draft.** To act on it, run
+> \`007 revise ${branch##*/}\`: one pass — the field agent resumes from its work, addresses
+> the review, and re-gates, then M re-ships and re-reviews. Or mark this PR ready if you
+> disagree — the review is advisory, not a gate."
+            fi
           fi
           _prov="---
 <sub>Produced by a [007](https://github.com/simonibsen/007) field agent.</sub>"
           _body="$_body
 
 $_prov"
-          if _out="$(cd "$MAIN" && gh pr create --head "$branch" --base "$BASE" \
+          if _out="$(cd "$MAIN" && gh pr create $_draft --head "$branch" --base "$BASE" \
                        --title "$_title" --body "$_body" 2>&1)"; then
-            echo "[pr] opened $branch -> $_out"
+            _d=""; [ -n "$_draft" ] && _d=" (DRAFT — reviewer requested changes; run: 007 revise ${branch##*/})"
+            echo "[pr] opened $branch -> $_out$_d"
           else
             case "$_out" in
-              *"already exists"*) echo "[pr] exists $branch";;
+              *"already exists"*)
+                # Re-ship (e.g. after `007 revise`): refresh the PR body + draft status to the new
+                # review. Mark it ready once the reviewer stops asking for changes.
+                ( cd "$MAIN" && gh pr edit "$branch" --body "$_body" >/dev/null 2>&1 )
+                if [ -n "$_draft" ]; then
+                  echo "[pr] updated $branch — still DRAFT (reviewer requests changes; 007 revise ${branch##*/})"
+                else
+                  ( cd "$MAIN" && gh pr ready "$branch" >/dev/null 2>&1 )
+                  echo "[pr] updated $branch — review clean, marked ready"
+                fi
+                ;;
               *) echo "[pr] FAILED $branch: $(printf '%s' "$_out" | head -1)";;
             esac
           fi
