@@ -59,6 +59,18 @@ your brief carries only the task.
 expect the right diff back *without a conversation*, it's underspecified — tighten
 it before dispatching.
 
+## Q (draft the brief) and independent review
+
+- **`007 brief <task> "<issue/ask>"`** — a read-only agent (Q) investigates the repo and
+  writes an *execution-ready* brief to `.agent/brief.md`. Read and tighten it, then
+  dispatch with it. Reviewing a plan is far cheaper than reviewing a bad diff.
+- **Independent review runs by default.** When `M` ships a green handoff it first runs a
+  read-only reviewer over the diff (against the brief) and folds the verdict into the PR as
+  an "Independent review" section. It is **advisory, not a gate** — the PR still opens and
+  you decide. Set **`SANDBOX_REVIEW=0`** to turn it off and review the PR yourself. You can
+  also run **`007 review <task>`** by hand for an on-demand or re-review (M reuses an
+  existing one). Note: M needs the host auth token in its environment to run the reviewer.
+
 ## Size the fleet to the host
 
 The heavy moment isn't the agent (Claude coding is light, API-bound) — it's the

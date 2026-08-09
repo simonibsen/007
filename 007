@@ -7,6 +7,8 @@
 #   007 --detach <task> ["prompt"]   # fire-and-forget (fleet)
 #   007 status | logs <task> | stop <task>
 #   007 shell <task> [--locked|--agent]   # enter the box: debug bash, or interactive Claude
+#   007 brief <task> ["issue/ask"]   # Q: a read-only agent drafts an execution-ready brief
+#   007 review <task>                # an independent read-only agent critiques the field work
 #   007 questions <task> | answer <task> ["text"]   # agent paused on a fork; answer + resume
 #   007 init [dir]                   # scaffold 007.conf into another repo
 #
@@ -83,6 +85,53 @@ case "${1:-}" in
     fi
     echo "007: debug shell in $2's box — /workspace = clone · venv on PATH · DB=${DB_URL:-none}${_mode:+ · $_mode}"
     exec docker run "${SHELL_RUN[@]}" --entrypoint bash "$IMAGE" -c "$SHELL_INIT; exec bash"
+    ;;
+  brief|review)
+    # Read-only advisor agents: `brief` = Q drafts an execution-ready brief from an
+    # issue; `review` = an independent reviewer critiques a field agent's diff before
+    # the PR. Both run contained + firewalled but produce a document (.agent/<mode>.md),
+    # not a diff — SANDBOX_ADVISOR tells the entrypoint to skip the gate/handoff.
+    _adv="$1"; shift
+    _sl="${1:?usage: 007 $_adv <task> [\"issue / ask\"]}"; SLUG="${_sl//[^a-zA-Z0-9_-]/_}"
+    _ask="${2:-}"; CLONE="$SANDBOX_HOME/$REPO_NAME/$SLUG"; BRANCH="work/${SLUG}"
+    if [ "$_adv" = review ]; then
+      [ -d "$CLONE/.git" ] || { echo "no clone for $_sl — dispatch it first"; exit 1; }
+      git -C "$CLONE" checkout "$BRANCH" >/dev/null 2>&1 || true   # review the field work as-is
+    else
+      if [ ! -d "$CLONE/.git" ]; then
+        mkdir -p "$(dirname "$CLONE")"; git clone --local "$REPO" "$CLONE" >/dev/null
+        git -C "$CLONE" remote remove origin 2>/dev/null || true
+        printf '.agent/\n' >> "$CLONE/.git/info/exclude"
+      fi
+      git -C "$CLONE" checkout -B "$BRANCH" >/dev/null 2>&1
+    fi
+    mkdir -p "$CLONE/.agent"; rm -f "$CLONE/.agent/$_adv.md"
+    _p="$(cat "$HERE/advisors/$_adv.md")"
+    [ "$_adv" = brief ] && [ -n "$_ask" ] && _p="$_p
+
+Task / issue:
+$_ask"
+    ADV=(--rm --name "007-${SLUG}" --cap-add=NET_ADMIN --cap-add=NET_RAW
+      --add-host=host.docker.internal:host-gateway
+      -v "$CLONE:/workspace:rw" -v "$VENV_VOL:/opt/venv"
+      -v "$HERE/worker/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro"
+      -v "$HERE/worker/init-firewall.sh:/usr/local/bin/init-firewall.sh:ro"
+      -v "$HERE/worker/settings.json:/home/dev/.claude/settings.json:ro"
+      -e SANDBOX_ADVISOR="$_adv" -e SANDBOX_ALLOW_DOMAINS="${SANDBOX_EGRESS_EXTRA:-}"
+      -e SANDBOX_DB_HOST=host.docker.internal -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}"
+      -e SANDBOX_AGENT_TIMEOUT="${SANDBOX_AGENT_TIMEOUT:-}"
+      -e OTEL_ENABLED=false -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1)
+    [ -n "${ANTHROPIC_API_KEY:-}" ]       && ADV+=(-e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY")
+    [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && ADV+=(-e CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN")
+    [ -t 1 ] && ADV+=(-it) || ADV+=(-i)
+    echo "007 '$SLUG' → advising ($_adv) · $CLONE"
+    docker run "${ADV[@]}" "$IMAGE" \
+      claude --dangerously-skip-permissions --max-turns "${SANDBOX_MAX_TURNS:-80}" -p "$_p"
+    _doc="$CLONE/.agent/$_adv.md"
+    echo; echo "===== $_adv · $SLUG ====="
+    if [ -s "$_doc" ]; then cat "$_doc"; echo; echo "(saved at $_doc)"
+    else echo "(no $_adv.md produced — see the agent output above)"; fi
+    exit 0
     ;;
 esac
 

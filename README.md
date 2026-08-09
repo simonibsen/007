@@ -24,6 +24,11 @@ commands throughout this README are the machinery that skill drives.
 - **Driven from a Claude Code session.** The `/007` skill runs the whole prep →
   brief → dispatch → ship loop from chat — you describe the issue and review the PR;
   the CLI is the substrate it drives.
+- **Read-only advisor agents.** `007 brief` has Q draft an execution-ready brief from an
+  issue; and by default M runs an independent reviewer over each field agent's diff before
+  the PR and folds the verdict in — advisory, not a gate (`SANDBOX_REVIEW=0` hands it back
+  to you). Both contained, both produce a document, so you verify before you dispatch and
+  again before you ship.
 - **Whole agent in a firewalled box.** Each field agent runs
   `--dangerously-skip-permissions` inside its own container — free to edit, run
   tests, and commit, behind **default-deny egress** (only the Anthropic API + your
