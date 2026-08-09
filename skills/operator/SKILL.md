@@ -67,7 +67,9 @@ it before dispatching.
 - **Independent review runs by default.** When `M` ships a green handoff it first runs a
   read-only reviewer over the diff (against the brief) and folds the verdict into the PR as
   an "Independent review" section. It is **advisory, not a gate** — the PR still opens and
-  you decide. Set **`SANDBOX_REVIEW=0`** to turn it off and review the PR yourself. You can
+  you decide (if the verdict isn't `approve`, M opens it as a **draft** with a prompt to
+  `007 revise <task>`; `007 revise` marks it ready again once the review is clean). Set
+  **`SANDBOX_REVIEW=0`** to turn it off and review the PR yourself. You can
   also run **`007 review <task>`** by hand for an on-demand or re-review (M reuses an
   existing one). Note: M needs the host auth token in its environment to run the reviewer.
 - **`007 revise <task>`** — read the review, and if it's worth acting on, run **one** revise
