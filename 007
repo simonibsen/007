@@ -9,6 +9,7 @@
 #   007 shell <task> [--locked|--agent]   # enter the box: debug bash, or interactive Claude
 #   007 brief <task> ["issue/ask"]   # Q: a read-only agent drafts an execution-ready brief
 #   007 review <task>                # an independent read-only agent critiques the field work
+#   007 revise <task>                # re-run the field agent to address the review (one pass)
 #   007 questions <task> | answer <task> ["text"]   # agent paused on a fork; answer + resume
 #   007 init [dir]                   # scaffold 007.conf into another repo
 #
@@ -132,6 +133,29 @@ $_ask"
     if [ -s "$_doc" ]; then cat "$_doc"; echo; echo "(saved at $_doc)"
     else echo "(no $_adv.md produced — see the agent output above)"; fi
     exit 0
+    ;;
+  revise)
+    # Human-triggered, single-pass revise-from-review: re-dispatch the field agent on its
+    # existing branch with the reviewer's findings folded in. It resumes from its committed
+    # work, addresses them, and re-gates -> M re-ships (and re-reviews the new diff). One
+    # pass per invocation — you trigger each round; it never loops on its own.
+    _t="${2:?usage: 007 revise <task>}"; _sl="${_t//[^a-zA-Z0-9_-]/_}"
+    _c="$SANDBOX_HOME/$REPO_NAME/$_sl"
+    [ -d "$_c/.git" ] || { echo "no clone for $_t — dispatch it first"; exit 1; }
+    [ -s "$_c/.agent/review.md" ] || { echo "no review to act on for $_t — run: 007 review $_sl"; exit 1; }
+    _rev="$(cat "$_c/.agent/review.md")"; _brf="$(cat "$_c/.agent/brief.md" 2>/dev/null)"
+    rm -f "$_c/.agent/review.md"   # cleared so the next ship re-reviews the revised diff
+    _p="$_brf
+
+--- An independent reviewer looked at your committed work and asked for changes ---
+$_rev
+
+--- Revise ---
+Your work-in-progress is committed on this branch. Address the review: fix the findings,
+stay in scope, update or add tests as needed, and commit. If the review is wrong on a
+point, don't make a change you believe is incorrect — say why in .agent/decisions.md."
+    echo "007 '$_sl' → REVISING from review"
+    exec "$0" "$_sl" "$_p"
     ;;
 esac
 

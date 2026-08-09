@@ -235,7 +235,7 @@ flowchart TD
     M -->|"run reviewer (default)"| REV
     REV -->|review.md| M
     M -->|PR| HUMAN
-    REV -.->|"request-changes → revise (proposed)"| FA
+    REV -.->|"request-changes → 007 revise (you trigger)"| FA
 ```
 
 *Solid = the ship path; dashed = the escalations back to you, and the proposed

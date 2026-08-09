@@ -70,6 +70,10 @@ it before dispatching.
   you decide. Set **`SANDBOX_REVIEW=0`** to turn it off and review the PR yourself. You can
   also run **`007 review <task>`** by hand for an on-demand or re-review (M reuses an
   existing one). Note: M needs the host auth token in its environment to run the reviewer.
+- **`007 revise <task>`** — read the review, and if it's worth acting on, run **one** revise
+  pass: the field agent resumes from its committed work, addresses the findings, and
+  re-gates (M then re-ships and re-reviews the new diff). You trigger each round — it never
+  loops on its own, so a fixer can't just talk the reviewer down.
 
 ## Size the fleet to the host
 
