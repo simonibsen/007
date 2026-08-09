@@ -10,6 +10,8 @@
 #   007 brief <task> ["issue/ask"]   # Q: a read-only agent drafts an execution-ready brief
 #   007 review <task>                # an independent read-only agent critiques the field work
 #   007 revise <task>                # re-run the field agent to address the review (one pass)
+#   007 pr-fix <task>                # re-run the field agent to fix its PR's failing CI (one pass)
+#   007 pr-watch <task>...           # drive shipped PRs to merged: merge greens, auto-fix reds
 #   007 questions <task> | answer <task> ["text"]   # agent paused on a fork; answer + resume
 #   007 init [dir]                   # scaffold 007.conf into another repo
 #
@@ -156,6 +158,101 @@ stay in scope, update or add tests as needed, and commit. If the review is wrong
 point, don't make a change you believe is incorrect — say why in .agent/decisions.md."
     echo "007 '$_sl' → REVISING from review"
     exec "$0" "$_sl" "$_p"
+    ;;
+  pr-fix)
+    # The CI analog of `007 revise`: re-dispatch the field agent to fix its PR's failing
+    # CI, folding the original brief + the failing checks/logs into the prompt. It resumes
+    # from its committed work, fixes, and re-gates -> M re-ships (updating the open PR).
+    # Bounded: SANDBOX_PR_FIX_MAX rounds (default 2); past the cap it stops and leaves the
+    # PR for you. One pass per invocation — `007 pr-watch` wraps it into the auto-loop.
+    # Exit: 0 nothing to fix (green/merged/running) · 1 no clone/PR · 3 round cap reached.
+    _t="${2:?usage: 007 pr-fix <task>}"; _sl="${_t//[^a-zA-Z0-9_-]/_}"
+    _c="$SANDBOX_HOME/$REPO_NAME/$_sl"; _b="work/${_sl}"
+    [ -d "$_c/.git" ] || { echo "no clone for $_t — dispatch it first"; exit 1; }
+    _rf="$_c/.agent/pr-fix-round"; _rn=$(( $(cat "$_rf" 2>/dev/null || echo 0) + 1 ))
+    _max="${SANDBOX_PR_FIX_MAX:-2}"
+    [ "$_rn" -le "$_max" ] || { echo "pr-fix: $_t hit the ${_max}-round cap — leaving the PR for you"; exit 3; }
+    _state="$( (cd "$REPO" && gh pr view "$_b" --json state -q .state) 2>/dev/null )" \
+      || { echo "pr-fix: no PR for $_b"; exit 1; }
+    [ "$_state" = OPEN ] || { echo "pr-fix: PR for $_b is ${_state:-missing} — nothing to fix"; exit 0; }
+    _failed="$( (cd "$REPO" && gh pr view "$_b" --json statusCheckRollup \
+      -q '[.statusCheckRollup[]?|select(.conclusion=="FAILURE")|.name]|join(", ")') 2>/dev/null )"
+    [ -n "$_failed" ] || { echo "pr-fix: PR for $_b has no failed checks (green or still running) — nothing to fix"; exit 0; }
+    # Pull a tail of the failed workflow run's log so the agent sees the actual errors.
+    _rid="$( (cd "$REPO" && gh run list --branch "$_b" -L 8 --json databaseId,conclusion \
+      -q '[.[]|select(.conclusion=="failure")][0].databaseId // empty') 2>/dev/null )"
+    _log=""; [ -n "$_rid" ] && _log="$( (cd "$REPO" && gh run view "$_rid" --log-failed 2>/dev/null) \
+      | grep -iE 'FAILED|ERROR|assert|Traceback|Exception|E   ' | head -40 )"
+    _brf="$(cat "$_c/.agent/brief.md" 2>/dev/null)"
+    _p="$_brf
+
+--- Your PR's CI failed (fix round $_rn of $_max) ---
+Failing check(s): $_failed
+${_log:+Failing output (filtered tail):
+$_log
+}
+--- Fix it ---
+Your work-in-progress is committed on this branch. Make CI pass: fix the failure above,
+stay in scope, add or update tests as needed, and commit. Iterate on the specific failing
+test(s), not the whole suite. If the failure is a pre-existing flake unrelated to your
+change, or the real fix needs a decision you can't make from the brief, say so in
+.agent/decisions.md rather than guessing."
+    echo "$_rn" > "$_rf"
+    rm -f "$_c/.agent/review.md"   # the re-ship will re-review the fixed diff
+    echo "007 '$_sl' → PR-FIX round $_rn/$_max (CI failed: $_failed)"
+    exec "$0" "$_sl" "$_p"
+    ;;
+  pr-watch)
+    # Drive shipped PRs to merged. Per task: merge when green (handling gefion's strict
+    # "up to date" rule by updating BEHIND branches), and on a CI failure auto-run
+    # `007 pr-fix` (bounded) then `M --once` to re-ship. Loops until every task is merged,
+    # capped-out, or SANDBOX_PR_WATCH_TIMEOUT (default 2h). Fixes run serially (one agent
+    # at a time). A branch stuck BEHIND on a real conflict can't be auto-resolved here —
+    # it retries until the timeout, then is reported unresolved (re-dispatch it to rebase).
+    shift; [ "$#" -ge 1 ] || { echo "usage: 007 pr-watch <task> [<task> ...]"; exit 1; }
+    _tasks=""; for _a in "$@"; do _tasks="$_tasks ${_a//[^a-zA-Z0-9_-]/_}"; done
+    _deadline=$(( $(date +%s) + ${SANDBOX_PR_WATCH_TIMEOUT:-7200} ))
+    _done=" "
+    echo "007 pr-watch:$_tasks"
+    while :; do
+      _pending=0; for t in $_tasks; do case "$_done" in *" $t "*) :;; *) _pending=1;; esac; done
+      [ "$_pending" = 0 ] && { echo "pr-watch: all resolved"; break; }
+      if [ "$(date +%s)" -ge "$_deadline" ]; then
+        _un=""; for t in $_tasks; do case "$_done" in *" $t "*) :;; *) _un="$_un $t";; esac; done
+        echo "pr-watch: TIMEOUT — unresolved:$_un"; break
+      fi
+      _acted=0
+      for t in $_tasks; do
+        case "$_done" in *" $t "*) continue;; esac
+        _b="work/$t"
+        _st="$( (cd "$REPO" && gh pr view "$_b" --json state,mergeStateStatus \
+          -q '.state+" "+(.mergeStateStatus//"UNKNOWN")') 2>/dev/null )"
+        [ -n "$_st" ] || continue   # transient gh error — retry next iteration, don't skip
+        set -- $_st; _pstate="${1:-}"; _mss="${2:-}"
+        if [ "$_pstate" = MERGED ]; then _done="$_done$t "; echo "#$t merged"; _acted=1; continue; fi
+        if [ "$_pstate" != OPEN ]; then echo "#$t: ${_pstate:-no-PR} — skipping"; _done="$_done$t "; _acted=1; continue; fi
+        case "$_mss" in
+          CLEAN)
+            if (cd "$REPO" && gh pr merge "$_b" --squash --delete-branch >/dev/null 2>&1); then
+              _done="$_done$t "; echo "#$t MERGED"; _acted=1; break; fi ;;
+          BEHIND)
+            if (cd "$REPO" && gh pr update-branch "$_b" >/dev/null 2>&1); then
+              echo "#$t behind -> updated (CI re-running)"; _acted=1; fi ;;
+          *)  # BLOCKED/UNKNOWN: a FAILED check -> auto-fix; else CI still running -> wait
+            _nf="$( (cd "$REPO" && gh pr view "$_b" --json statusCheckRollup \
+              -q '[.statusCheckRollup[]?|select(.conclusion=="FAILURE")]|length') 2>/dev/null )"
+            if [ "${_nf:-0}" -gt 0 ]; then
+              echo "#$t CI failed -> 007 pr-fix"
+              if "$0" pr-fix "$t" </dev/null; then _rc=0; else _rc=$?; fi
+              if [ "$_rc" = 3 ]; then _done="$_done$t "; echo "#$t pr-fix hit the round cap — left for you"
+              else (cd "$REPO" && "$HERE/M" --once >/dev/null 2>&1) || true; echo "#$t re-fixed + re-shipped"; fi
+              _acted=1
+            fi ;;
+        esac
+      done
+      [ "$_acted" = 0 ] && sleep 30
+    done
+    exit 0
     ;;
 esac
 

@@ -77,6 +77,31 @@ it before dispatching.
   re-gates (M then re-ships and re-reviews the new diff). You trigger each round — it never
   loops on its own, so a fixer can't just talk the reviewer down.
 
+## After the PR: CI failures and merges
+
+The box gate is an early filter; **the authoritative gate is CI on the PR**. A shipped PR
+can still come back red, and the context to fix it — the brief, the agent's own diff —
+survives in the clone (`~/.007/<repo>/<task>`). So the fixer is the field agent again:
+
+- **`007 pr-fix <task>`** — the CI analog of `revise`. It reads the PR's failing check(s),
+  pulls a tail of the failing run's log, folds that plus the original brief into the prompt,
+  and re-dispatches the agent to fix it → re-gate → M re-ships (updating the open PR).
+  **Bounded** to `SANDBOX_PR_FIX_MAX` rounds (default 2); past the cap it stops and leaves
+  the PR for you, so an agent can't thrash forever chasing a red CI. One pass per call.
+- **`007 pr-watch <task>...`** — the auto-loop that answers "who picks it up?". For each PR
+  it **merges greens** (handling gefion's strict "up to date" rule by updating BEHIND
+  branches after each merge), and on a **CI failure auto-runs `007 pr-fix`** then `M --once`
+  to re-ship. Loops until every task is merged, hits the fix cap, or `SANDBOX_PR_WATCH_TIMEOUT`
+  (default 2h). Fixes run **serially** (one agent at a time). Run it in the background with
+  the host auth token in its environment (it dispatches agents and runs M).
+- **You stay the final gate:** PRs are never auto-*approved* — pr-watch merges only what CI
+  already passed. Keep the round cap low so a genuine design problem surfaces to you fast.
+- **Conflicts are the one thing it won't auto-resolve.** A branch stuck BEHIND on a real
+  merge conflict can't be mechanically updated; pr-watch retries until the timeout, then
+  reports it unresolved. Re-dispatch that task to rebase against the new `main` (the agent
+  resolves the *semantic* conflict). **Avoid it up front:** don't put two issues that touch
+  the same file in one wave — sequence them so `main` moves under them one at a time.
+
 ## Size the fleet to the host
 
 The heavy moment isn't the agent (Claude coding is light, API-bound) — it's the

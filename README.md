@@ -48,8 +48,11 @@ commands throughout this README are the machinery that skill drives.
   agent is stopped and its work-in-progress is **auto-salvaged** (auto-committed +
   gated → shipped if green, skipped if not) — a runaway can't burn tokens or lose
   work.
-- **A gate before it ships.** The worker runs your test gate (wall-clock bounded);
-  M only ships a green handoff; CI runs the full suite on the PR.
+- **A gate before it ships, and CI closes the loop.** The worker runs your test gate
+  (wall-clock bounded); M only ships a green handoff; CI runs the full suite on the PR.
+  If that CI comes back red, **`007 pr-watch` re-dispatches the agent to fix it** — the
+  failing logs plus its original brief, bounded so it can't thrash — then re-ships and
+  merges once green. You stay the final gate.
 - **Governance built in.** All **DDL / schema changes need owner approval** — the
   agent is told to *stop and report* rather than invent schema.
 - **Drops into any repo.** One per-project file (`007.conf`) + two skills that
@@ -195,6 +198,16 @@ Reserve it for big forks — the brief should still settle everything you can.
 ```
 For debugging a stuck task, running the gate by hand, or present-human / exploratory work.
 
+**Drive the shipped PRs to merged.** CI on the PR is the real gate. `pr-watch` merges what
+passes (handling the strict "up to date" rule), and on a red **re-dispatches the agent to
+fix it** — the same brief-in-context loop as `revise`, bounded so it can't thrash:
+```bash
+./007 pr-fix   fix-210                  # re-dispatch to fix its PR's failing CI (one pass)
+./007 pr-watch fix-210 add-authz-test   # merge greens; auto-pr-fix reds; until merged/capped/timeout
+```
+Run `pr-watch` in the background with your host auth token exported (it dispatches agents
+and runs M). You stay the final gate — it merges only what CI already passed.
+
 ## Adopt it in another project
 
 ```bash
@@ -237,11 +250,18 @@ flowchart TD
     M -->|"run reviewer (default)"| REV
     REV -->|review.md| M
     M -->|PR| YOU
+    M --> CI["CI on the PR<br/>the authoritative gate"]
     YOU -.->|"007 revise (if the review asks)"| FA
+    CI -.->|"red → 007 pr-fix (re-dispatch to fix)"| FA
+    CI -->|"green → 007 pr-watch merges"| MERGED["merged"]
+    YOU -->|approve| MERGED
 ```
 
 *Solid = the automatic ship path; dashed = the human-in-the-loop steps you drive (invoke
-Q, answer escalations, revise). Everything in the box is contained — no keys, fail-closed egress.*
+Q, answer escalations, revise). After the PR, **CI is the real gate**: `007 pr-watch` merges
+what passes and, on a red, re-dispatches the agent via `007 pr-fix` (bounded) to fix it —
+the same brief-in-context loop as `revise`. Everything in the box is contained — no keys,
+fail-closed egress.*
 
 Worker edits + tests in its box → commits (unsigned, throwaway identity) → on a
 gate that passes within its timeout, drops `.agent/handoff.json`. If the agent
