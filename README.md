@@ -214,8 +214,8 @@ in seconds); a hung or firewall-blocked gate fails closed at the timeout.
 
 ```mermaid
 flowchart TD
-    Q["Q — drafts the brief<br/>007 brief (read-only)"]
-    HUMAN["You — review the PR<br/>CI gates the merge"]
+    YOU["You — the invoker (and reviewer)<br/>drive it from the /007 skill: pick the issue,<br/>approve the brief, dispatch, then review the PR"]
+    Q["Q — 007 brief (read-only)<br/>drafts an execution-ready brief"]
 
     subgraph box["firewalled container — no keys, fail-closed egress"]
       direction TB
@@ -228,18 +228,20 @@ flowchart TD
       M["M — re-sign as owner, push,<br/>open PR with review + design calls + findings"]
     end
 
-    Q -->|dispatch| FA
-    FA -.->|"needs_input / decisions"| Q
+    YOU -.->|"007 brief (optional)"| Q
+    Q -.->|brief| YOU
+    YOU -->|"dispatch (007 task)"| FA
+    FA -.->|"needs_input / decisions"| YOU
     FA --> GATE
     GATE -->|"green handoff"| M
     M -->|"run reviewer (default)"| REV
     REV -->|review.md| M
-    M -->|PR| HUMAN
-    REV -.->|"request-changes → 007 revise (you trigger)"| FA
+    M -->|PR| YOU
+    YOU -.->|"007 revise (if the review asks)"| FA
 ```
 
-*Solid = the ship path; dashed = the escalations back to you, and the proposed
-review→revise loop. Everything in the box is contained — no keys, fail-closed egress.*
+*Solid = the automatic ship path; dashed = the human-in-the-loop steps you drive (invoke
+Q, answer escalations, revise). Everything in the box is contained — no keys, fail-closed egress.*
 
 Worker edits + tests in its box → commits (unsigned, throwaway identity) → on a
 gate that passes within its timeout, drops `.agent/handoff.json`. If the agent
