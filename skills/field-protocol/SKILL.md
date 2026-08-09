@@ -29,6 +29,34 @@ in addition to the project's own `CLAUDE.md`.
    but always try to commit yourself.)
 3. **Write a one-line summary** of what you changed to `.agent/summary.txt`.
 
+## Leave a breadcrumb — `.agent/progress`
+
+You run under a wall-clock cap. If you hit it mid-task the container **salvages**
+your work automatically — but it can only report what you left behind. So as you
+go, append a one-line milestone to **`.agent/progress`** each time you finish a
+phase:
+
+```
+diagnosed: confirmed the stale flag is re-derived at cli.py:4947
+implemented: cli.py now calls _resolve_otel_enabled()
+tests-written: added test_span_check_no_warning_when_otel_defaults_enabled
+ready: targeted span-check tests pass; ready for the gate
+```
+
+Each line is `<phase>: <note>`. Walk `diagnosed → implemented → tests-written →
+ready`, ending with **`ready`** once the change is complete and its targeted tests
+pass. The handler reads your **last** phase — so if you're cut off it knows whether
+you finished (re-gate and ship) or barely started (discard). Cheap insurance; keep
+it current.
+
+## Iterate fast — you don't run the full suite
+
+The **container runs the gate** (the project's full test command) for you at
+handoff. While you work, run only the **narrow tests that cover your change** —
+they're fast. Re-running the whole suite yourself on every edit burns your cap
+(fresh test databases, slow collection) for no benefit; leave the full run to the
+gate.
+
 ## Stay in scope
 Change only what the task needs. Do not refactor unrelated code or fix unrelated
 bugs — the next rule covers what to do with those.

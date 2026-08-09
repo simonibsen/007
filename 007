@@ -34,6 +34,9 @@ case "${1:-}" in
       hf="$c/.agent/handoff.json"; s="working"
       [ -f "$hf" ] && { s="READY"; grep -q needs_input "$hf" 2>/dev/null && s="needs_input (007 answer $(basename "$c"))"; }
       [ -f "$hf.done" ] && s="pushed"
+      # surface the agent's last progress phase (breadcrumb) while it's live/salvaged
+      ph="$(awk -F: 'NF{p=$1} END{gsub(/^[ \t]+|[ \t]+$/,"",p); print p}' "$c/.agent/progress" 2>/dev/null)"
+      [ -n "$ph" ] && [ ! -f "$hf.done" ] && s="$s · $ph"
       printf '  %-20s %s\n' "$(basename "$c")" "$s"; done; exit 0;;
   logs) exec docker logs -f "007-${2:?usage: logs <task>}";;
   stop) docker rm -f "007-${2:?usage: stop <task>}" >/dev/null 2>&1 && echo "stopped $2"; exit 0;;
