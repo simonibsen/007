@@ -95,3 +95,10 @@ it before dispatching.
   `--locked` reproduces the fail-closed firewall; `--agent` runs Claude
   *interactively* in the box (still ends in gate → handoff → M). For debugging,
   or present-human / exploratory work — not the fire-and-forget default.
+- **Progress is visible; salvage is honest.** The agent drops milestone breadcrumbs
+  to `.agent/progress` (`diagnosed → implemented → tests-written → ready`); `007
+  status` shows the live phase. If the wall-clock cap cuts a run off, it's tagged
+  `salvaged` (not `ready`) and M reports the phase it reached on a skip — so a
+  finished-but-cut run (→ `007 shell <task>` to re-gate) is distinguishable from one
+  that barely started (→ discard). Ship still requires a green gate; the breadcrumb
+  only informs.

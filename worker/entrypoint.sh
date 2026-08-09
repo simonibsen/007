@@ -87,11 +87,22 @@ else
 fi
 BRANCH="$(git -C /workspace rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
 SUMMARY="$(cat /workspace/.agent/summary.txt 2>/dev/null || true)"
+# The agent leaves a breadcrumb trail in .agent/progress (one "phase: note" line
+# per milestone). Read the LAST phase so a cut-off agent's state reaches M and the
+# operator, instead of just a bare tests_passed + an empty summary.
+PHASE="$(awk -F: 'NF{p=$1} END{gsub(/^[ \t]+|[ \t]+$/,"",p); print p}' /workspace/.agent/progress 2>/dev/null)"
+# Honest status: a run cut off by the wall-clock cap is "salvaged", not "ready";
+# record what cut it. (M still ships only on a green gate — this is for reporting.)
+CUT_BY=""; [ "$AGENT_RC" = 124 ] && CUT_BY="agent-timeout"
+STATUS="ready"; [ -n "$CUT_BY" ] && STATUS="salvaged"
 # Write to a temp file then atomically rename, so M never reads a partial marker.
-python3 - "$BRANCH" "$GATE_OK" "$AGENT_RC" "$SUMMARY" > /workspace/.agent/handoff.json.tmp <<'PY'
+python3 - "$BRANCH" "$GATE_OK" "$AGENT_RC" "$SUMMARY" "$PHASE" "$CUT_BY" "$STATUS" > /workspace/.agent/handoff.json.tmp <<'PY'
 import json,sys
-b,ok,rc,summ=sys.argv[1],sys.argv[2],sys.argv[3],sys.argv[4]
-print(json.dumps({"status":"ready","branch":b,"tests_passed":ok=="true","agent_exit":int(rc),"summary":summ}))
+b,ok,rc,summ,phase,cut,status=sys.argv[1:8]
+d={"status":status,"branch":b,"tests_passed":ok=="true","agent_exit":int(rc),"summary":summ}
+if phase: d["phase"]=phase
+if cut:   d["cut_by"]=cut
+print(json.dumps(d))
 PY
 mv -f /workspace/.agent/handoff.json.tmp /workspace/.agent/handoff.json
-echo "007: handoff written (branch=$BRANCH tests_passed=$GATE_OK)" >&2
+echo "007: handoff written (branch=$BRANCH status=$STATUS tests_passed=$GATE_OK${PHASE:+ phase=$PHASE})" >&2

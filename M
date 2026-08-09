@@ -40,19 +40,27 @@ file_findings() {
 }
 
 process() {
-  local clone="$1" hf="$1/.agent/handoff.json" hj passed branch summary
+  local clone="$1" hf="$1/.agent/handoff.json" hj passed branch summary phase cut
   hj="$(jq -c . "$hf" 2>/dev/null)" || true
   [ -z "$hj" ] && return          # partial/unparseable marker — leave for the next sweep
   passed="$(jq -r '.tests_passed' <<<"$hj")"
   branch="$(jq -r '.branch' <<<"$hj")"
   summary="$(jq -r '.summary' <<<"$hj")"
+  phase="$(jq -r '.phase // empty' <<<"$hj")"      # last breadcrumb the agent left
+  cut="$(jq -r '.cut_by // empty' <<<"$hj")"        # set if the run was cut off
   local status; status="$(jq -r '.status // empty' <<<"$hj")"
   if [ "$status" = "needs_input" ]; then
     echo "[needs_input] $branch — agent asked a question; awaiting owner (007 questions ${branch##*/} · 007 answer ${branch##*/})"
     return          # leave the marker in place — not shippable until answered + resumed
   fi
   file_findings "$clone"          # file the agent's bug reports on origin, gate or not
-  if [ "$passed" != "true" ]; then echo "[skip] $branch — gate not green"; mv "$hf" "$hf.skipped"; return; fi
+  if [ "$passed" != "true" ]; then
+    # Not shippable — but tell the operator where the agent got, so a cut-off-but-
+    # finished run isn't mistaken for a broken one. (Ship still requires a green gate.)
+    local why="gate not green"; [ -n "$cut" ] && why="$why (cut by $cut)"
+    [ -n "$phase" ] && why="$why — agent reached phase=$phase; 007 shell ${branch##*/} to inspect/re-gate"
+    echo "[skip] $branch — $why"; mv "$hf" "$hf.skipped"; return
+  fi
   echo "[handoff] $branch — re-signing + pushing"
   local wt; wt="$(mktemp -d)"
   git -C "$MAIN" fetch -q "$clone" "${branch}:refs/sandbox/${branch##*/}" 2>/dev/null \

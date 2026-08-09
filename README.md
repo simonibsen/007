@@ -198,8 +198,11 @@ gate that passes within its timeout, drops `.agent/handoff.json`. If the agent
 couldn't commit, the worker **auto-commits** so nothing is stranded. An agent is
 also **turn- and time-capped** (`SANDBOX_MAX_TURNS` / `SANDBOX_AGENT_TIMEOUT`), so a
 runaway is stopped and *salvaged* (its work-in-progress auto-committed + gated),
-never left to burn tokens. The supervisor
-fetches that branch, **re-runs the gate**, `rebase -f --gpg-sign`s it with **your**
+never left to burn tokens. Throughout, the agent drops milestone breadcrumbs to
+`.agent/progress`; if it's cut off, the salvage folds the last **phase** into the
+handoff (and tags it `salvaged`, not `ready`), so a finished-but-cut run is
+distinguishable from one that barely started. On a **green-gated** handoff the
+supervisor fetches that branch, `rebase -f --gpg-sign`s it with **your**
 key **and resets the author to you**, pushes, opens the PR (surfacing the agent's flagged **design calls** from
 `.agent/decisions.md`), and files any `.agent/findings.jsonl` as issues. You
 review PRs, not permissions.
