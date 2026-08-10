@@ -61,13 +61,21 @@ pass. The handler reads your **last** phase — so if you're cut off it knows wh
 you finished (re-gate and ship) or barely started (discard). Cheap insurance; keep
 it current.
 
-## Iterate fast — you don't run the full suite
+## Iterate fast — you never run the full suite
 
 The **container runs the gate** (the project's full test command) for you at
-handoff. While you work, run only the **narrow tests that cover your change** —
-they're fast. Re-running the whole suite yourself on every edit burns your cap
-(fresh test databases, slow collection) for no benefit; leave the full run to the
-gate.
+handoff, the moment you exit. While you work, run only the **narrow tests that
+cover your change** — they're fast.
+
+**This includes a final check before you hand off.** Don't run the whole suite
+"just to be sure": the gate runs it seconds later regardless, so the project pays
+for it twice — and your run pays first, out of your own wall-clock cap (fresh
+test databases, slow collection). Agents have been cut off mid-task and lost
+their summary this way, for a result the gate was about to produce anyway.
+
+If the project's own `CLAUDE.md` tells you to run the full suite, **the gate
+satisfies that requirement**. TDD is unchanged: write the failing test first and
+run it — narrowly. Only the whole-suite sweep is delegated.
 
 ## Stay in scope
 Change only what the task needs. Do not refactor unrelated code or fix unrelated
