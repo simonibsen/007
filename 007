@@ -112,7 +112,10 @@ case "${1:-}" in
       # create the clone/branch before the field agent ever runs).
       [ -f "$CLONE/.agent/base" ] || git -C "$CLONE" rev-parse HEAD > "$CLONE/.agent/base"
     fi
+    # Reset this advisor's output before it runs. For `review`, drop the verdict token
+    # too — a stale one outliving its prose would be read as this run's decision (#24).
     mkdir -p "$CLONE/.agent"; rm -f "$CLONE/.agent/$_adv.md"
+    [ "$_adv" = review ] && rm -f "$CLONE/.agent/verdict"
     _p="$(cat "$HERE/advisors/$_adv.md")"
     [ "$_adv" = brief ] && [ -n "$_ask" ] && _p="$_p
 
@@ -150,7 +153,9 @@ $_ask"
     [ -d "$_c/.git" ] || { echo "no clone for $_t — dispatch it first"; exit 1; }
     [ -s "$_c/.agent/review.md" ] || { echo "no review to act on for $_t — run: 007 review $_sl"; exit 1; }
     _rev="$(cat "$_c/.agent/review.md")"; _brf="$(cat "$_c/.agent/brief.md" 2>/dev/null)"
-    rm -f "$_c/.agent/review.md"   # cleared so the next ship re-reviews the revised diff
+    # Clear BOTH: the prose and the machine-readable token (#24). Leaving a stale
+    # verdict behind would let the next ship inherit the old decision.
+    rm -f "$_c/.agent/review.md" "$_c/.agent/verdict"
     _p="$_brf
 
 --- An independent reviewer looked at your committed work and asked for changes ---
@@ -213,7 +218,7 @@ test(s), not the whole suite. If the failure is a pre-existing flake unrelated t
 change, or the real fix needs a decision you can't make from the brief, say so in
 .agent/decisions.md rather than guessing."
     echo "$_rn" > "$_rf"
-    rm -f "$_c/.agent/review.md"   # the re-ship will re-review the fixed diff
+    rm -f "$_c/.agent/review.md" "$_c/.agent/verdict"   # the re-ship re-reviews the fixed diff
     echo "007 '$_sl' → PR-FIX round $_rn/$_max (CI failed: $_failed)"
     # Re-dispatch as a child (NOT exec) so this returns a meaningful code (0 = re-dispatched).
     if "$0" "$_sl" "$_p"; then :; else echo "pr-fix: agent run for $_sl exited non-zero"; fi

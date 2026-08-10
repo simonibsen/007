@@ -9,7 +9,11 @@ The change is on the current branch. Read:
 
 Then **adversarially** review it and write your verdict to `.agent/review.md`:
 
-- **Verdict** — one line: `approve`, `request-changes`, or `block`.
+- **Verdict** — state it in the prose for the human reader, AND write the machine-readable
+  token to `.agent/verdict`: that file must contain **exactly one word**, one of
+  `approve`, `request-changes`, or `block`, and nothing else. The handler reads the token
+  file, never your prose — an unwritten or unrecognized token is treated as
+  `request-changes`, so a missing file cannot be mistaken for approval.
 - **Correctness** — does it actually do what the brief asked? Any bug, unhandled edge
   case, or regression risk?
 - **Tests** — do they genuinely exercise the change, or are they shallow / tautological /

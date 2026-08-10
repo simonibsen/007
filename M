@@ -36,6 +36,31 @@ do_rebase() {
   git -C "$wt" -c commit.gpgsign=true rebase -f --gpg-sign --exec "$resign" "$baseref"
 }
 
+# The reviewer's verdict, read as a TOKEN rather than parsed out of its prose.
+# M used to regex the narrative (`grep -iE 'verdict.*(request-changes|block)'`), and
+# reviewers rendered the same instruction three different ways in production: two
+# happened to match, one put the value on the line after the heading and didn't — so a
+# request-changes shipped as a ready PR (#24). Intermittent success is the worst
+# failure mode; it reads as reliable. This mirrors the .agent/handoff.json (machine)
+# vs .agent/summary.txt (human) split the rest of the system already uses.
+#
+# Fails CLOSED: a review that exists but yields no recognizable token is treated as
+# request-changes, because an undetermined verdict must never read as approval.
+# Prints nothing when there is no review at all (e.g. SANDBOX_REVIEW=0).
+read_verdict() {
+  local clone="$1" v=""
+  [ -s "$clone/.agent/verdict" ] \
+    && v="$(tr -d '[:space:]' < "$clone/.agent/verdict" | tr '[:upper:]' '[:lower:]')"
+  case "$v" in
+    approve|request-changes|block) printf '%s' "$v"; return 0 ;;
+  esac
+  # Transitional: a clone reviewed before the token file existed has prose only.
+  # Keep reading it for one release, still failing closed on anything ambiguous.
+  [ -s "$clone/.agent/review.md" ] || return 0
+  if grep -iqE 'verdict[^a-z]*approve' "$clone/.agent/review.md"; then printf 'approve'
+  else printf 'request-changes'; fi
+}
+
 # True when the worktree HEAD is just the base — nothing of the agent's replayed onto
 # it. Force-pushing that state wipes the branch, so it is never shippable, whatever
 # produced it (#25). Separate function so tests/run.sh can exercise it directly.
@@ -176,10 +201,11 @@ $(cat "$clone/.agent/decisions.md")"
 
 ## Independent review (007)
 $(cat "$clone/.agent/review.md")"
-            # Verdict is one line in the reviewer template (approve / request-changes / block).
-            # If it's not an approve, open the PR as a DRAFT (advisory — still ships, still yours
-            # to decide) and tell the owner how to act on it.
-            if grep -iqE 'verdict.*(request[ -]changes|block)' "$clone/.agent/review.md"; then
+            # Anything that isn't an explicit approve opens the PR as a DRAFT (advisory —
+            # it still ships, still yours to decide) with instructions for acting on it.
+            # read_verdict fails closed, so an unparseable review drafts rather than
+            # silently passing as approved (#24).
+            if [ "$(read_verdict "$clone")" != "approve" ]; then
               _draft="--draft"
               _body="$_body
 
