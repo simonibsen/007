@@ -5,11 +5,25 @@
 #
 #   M [--once] [main-repo-path]
 set -uo pipefail
-HERE="$(cd "$(dirname "$0")" && pwd)"
-ONCE=0; [ "${1:-}" = "--once" ] && { ONCE=1; shift; }
-MAIN="${1:-$(git rev-parse --show-toplevel)}"; REPO_NAME="$(basename "$MAIN")"
-if [ -f "$MAIN/007.conf" ]; then . "$MAIN/007.conf"; else . "$HERE/007.conf.example"; fi
-SANDBOX_HOME="${SANDBOX_HOME:-$HOME/.007}"; BASE="${SANDBOX_PR_BASE:-main}"
+
+# Re-sign + reset-author the commits unique to the agent's branch, then leave them
+# ready to push. Replays only base..HEAD when a valid dispatch base is recorded
+# (.agent/base, written once by 007 at branch creation) — the fix for #18: replaying
+# the WHOLE branch re-applies trailing commits the clone hasn't rebased past yet
+# (content already on origin/$BASE via squash-merge under a different SHA), which can
+# abort mid-rebase (empty pick + failed --exec amend) before ever reaching the agent's
+# real commit. Falls back to a whole-branch rebase when no usable base is recorded
+# (e.g. a clone predating this feature). Extracted so tests/test_rebase_base.sh can
+# exercise the real replay logic instead of a copy of it.
+do_rebase() {
+  local wt="$1" baseref="$2" base="${3:-}"
+  local resign='env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_AUTHOR_DATE git commit --amend --no-edit --reset-author --gpg-sign'
+  if [ -n "$base" ] && git -C "$wt" rev-parse -q --verify "${base}^{commit}" >/dev/null 2>&1; then
+    git -C "$wt" -c commit.gpgsign=true rebase -f --gpg-sign --exec "$resign" --onto "$baseref" "$base"
+  else
+    git -C "$wt" -c commit.gpgsign=true rebase -f --gpg-sign --exec "$resign" "$baseref"
+  fi
+}
 
 # File bugs the agent flagged (its out-of-scope discoveries) as issues on the
 # PROJECT repo — the same GitHub access M uses for PRs. The agent can't file them
@@ -88,8 +102,10 @@ process() {
     # -f rewrites every commit so they get (re-)signed with the host key; --exec
     # resets each commit's author to the host identity too — the host signs and
     # stands behind the work, so it authors it (the agent's was a throwaway id).
-    git -C "$wt" -c commit.gpgsign=true rebase -f --gpg-sign \
-      --exec 'env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_AUTHOR_DATE git commit --amend --no-edit --reset-author --gpg-sign' "$baseref" >/dev/null 2>&1 \
+    # do_rebase replays only the agent's own commits (base..HEAD) when .agent/base
+    # is available and valid, else the whole branch onto $baseref (see do_rebase).
+    local base=""; [ -s "$clone/.agent/base" ] && base="$(cat "$clone/.agent/base")"
+    do_rebase "$wt" "$baseref" "$base" >/dev/null 2>&1 \
       || echo "[warn] rebase conflicts; pushing as-is"
   fi
   local head; head="$(git -C "$wt" rev-parse HEAD)"
@@ -168,4 +184,18 @@ $_prov"
   mv "$hf" "$hf.done"
 }
 scan() { for c in "$SANDBOX_HOME/$REPO_NAME"/*; do [ -f "$c/.agent/handoff.json" ] && process "$c"; done; return 0; }
-if [ "$ONCE" = 1 ]; then scan; else echo "M watching $SANDBOX_HOME/$REPO_NAME (base=$BASE)"; while true; do scan; sleep 10; done; fi
+
+main() {
+  HERE="$(cd "$(dirname "$0")" && pwd)"
+  ONCE=0; [ "${1:-}" = "--once" ] && { ONCE=1; shift; }
+  MAIN="${1:-$(git rev-parse --show-toplevel)}"; REPO_NAME="$(basename "$MAIN")"
+  if [ -f "$MAIN/007.conf" ]; then . "$MAIN/007.conf"; else . "$HERE/007.conf.example"; fi
+  SANDBOX_HOME="${SANDBOX_HOME:-$HOME/.007}"; BASE="${SANDBOX_PR_BASE:-main}"
+  if [ "$ONCE" = 1 ]; then scan; else echo "M watching $SANDBOX_HOME/$REPO_NAME (base=$BASE)"; while true; do scan; sleep 10; done; fi
+}
+
+# Only run when executed directly — sourced (e.g. by tests/test_rebase_base.sh, to
+# reuse do_rebase without starting the watch loop) just gets the function definitions.
+if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
+  main "$@"
+fi
