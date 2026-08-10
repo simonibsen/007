@@ -19,10 +19,29 @@ do_rebase() {
   local wt="$1" baseref="$2" base="${3:-}"
   local resign='env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_AUTHOR_DATE git commit --amend --no-edit --reset-author --gpg-sign'
   if [ -n "$base" ] && git -C "$wt" rev-parse -q --verify "${base}^{commit}" >/dev/null 2>&1; then
-    git -C "$wt" -c commit.gpgsign=true rebase -f --gpg-sign --exec "$resign" --onto "$baseref" "$base"
-  else
-    git -C "$wt" -c commit.gpgsign=true rebase -f --gpg-sign --exec "$resign" "$baseref"
+    git -C "$wt" -c commit.gpgsign=true rebase -f --gpg-sign --exec "$resign" --onto "$baseref" "$base" \
+      && return 0
+    # The recorded base didn't yield a replayable series. Known cause (#26): a clone
+    # predating base-recording gets .agent/base written at its first RE-dispatch, when
+    # HEAD is already the agent's commit — so base..HEAD omits the commit the later
+    # work builds on, and that patch won't apply to the bare base.
+    #
+    # Don't try to PREDICT a bad base. The legitimate #18 base is itself not an
+    # ancestor of $baseref (that IS the scenario), so ancestry can't tell the two
+    # apart. Recover instead: abort — which restores the pre-rebase HEAD — and fall
+    # through to the whole-branch replay, which keeps every agent commit.
+    echo "do_rebase: recorded base $base unusable; falling back to whole-branch replay" >&2
+    git -C "$wt" rebase --abort >/dev/null 2>&1 || true
   fi
+  git -C "$wt" -c commit.gpgsign=true rebase -f --gpg-sign --exec "$resign" "$baseref"
+}
+
+# True when the worktree HEAD is just the base — nothing of the agent's replayed onto
+# it. Force-pushing that state wipes the branch, so it is never shippable, whatever
+# produced it (#25). Separate function so tests/run.sh can exercise it directly.
+head_is_base() {
+  local wt="$1" baseref="$2"
+  [ "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" = "$(git -C "$wt" rev-parse "$baseref" 2>/dev/null)" ]
 }
 
 # File bugs the agent flagged (its out-of-scope discoveries) as issues on the
@@ -105,10 +124,29 @@ process() {
     # do_rebase replays only the agent's own commits (base..HEAD) when .agent/base
     # is available and valid, else the whole branch onto $baseref (see do_rebase).
     local base=""; [ -s "$clone/.agent/base" ] && base="$(cat "$clone/.agent/base")"
-    do_rebase "$wt" "$baseref" "$base" >/dev/null 2>&1 \
-      || echo "[warn] rebase conflicts; pushing as-is"
+    if ! do_rebase "$wt" "$baseref" "$base" > "$clone/.agent/rebase.log" 2>&1; then
+      # NEVER push after a failed rebase (#25). A rebase that stops before applying
+      # anything leaves the worktree HEAD at the NEW BASE, so "pushing as-is" force-
+      # overwrites the branch with the base itself: the agent's commits vanish from
+      # the remote and GitHub closes the PR for having no commits. Seen live on
+      # gefion #237 and #238. Leave the handoff marker in place so a later sweep can
+      # retry once the cause is fixed, and keep the log so the cause is knowable —
+      # it used to be discarded, which made the first occurrence undiagnosable.
+      echo "[skip] $branch — rebase FAILED, not pushing (log: $clone/.agent/rebase.log)"
+      git -C "$wt" rebase --abort >/dev/null 2>&1 || true
+      git -C "$MAIN" worktree remove -f "$wt" >/dev/null 2>&1 || rm -rf "$wt"
+      return
+    fi
   fi
   local head; head="$(git -C "$wt" rev-parse HEAD)"
+  # Backstop for the same class of accident, independent of why it happened: a head
+  # identical to the base is never a valid ship. Cheap, and it would have contained
+  # the #237/#238 incident without knowing anything about the rebase.
+  if head_is_base "$wt" "$baseref"; then
+    echo "[skip] $branch — replayed head == $baseref; refusing to push (would wipe the branch)"
+    git -C "$MAIN" worktree remove -f "$wt" >/dev/null 2>&1 || rm -rf "$wt"
+    return
+  fi
   if git -C "$MAIN" push -q origin "${head}:refs/heads/${branch}" --force-with-lease 2>/dev/null; then
     echo "[pushed] $branch @ ${head:0:9}"
     case "$(git -C "$MAIN" remote get-url origin 2>/dev/null)" in
