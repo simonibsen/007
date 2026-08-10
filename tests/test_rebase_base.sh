@@ -159,6 +159,60 @@ case3() {
   ok "case3 (missing .agent/base): fallback still produces a pushable branch"
 }
 
+# --- Case 4: a base that is NOT an ancestor of the base branch ----------------
+# The #26 regression. Clones created before base-recording existed get .agent/base
+# written at their first RE-dispatch, when HEAD is already the agent's commit. Using
+# that as the replay base drops the commit the later work builds on. do_rebase must
+# reject such a base (it isn't an ancestor of $baseref) and fall back to a whole-
+# branch replay that keeps every agent commit.
+case4() {
+  local origin="$WORK/c4-origin" clone="$WORK/c4-clone"
+  new_repo "$origin"
+  commit_file "$origin" base.txt base "A base"
+
+  git clone -q --local "$origin" "$clone"
+  new_repo "$clone"
+
+  # two dependent agent commits: the second edits the file the first created
+  commit_file "$clone" feature.txt v1 "agent: feature"
+  local first; first="$(git -C "$clone" rev-parse HEAD)"
+  commit_file "$clone" feature.txt v2 "agent: revise the feature"
+  git -C "$clone" fetch -q origin
+
+  # bad base: the agent's OWN first commit, not a dispatch base
+  do_rebase "$clone" origin/main "$first" >/dev/null 2>&1 \
+    || fail "case4: do_rebase exited non-zero (should have fallen back, not failed)"
+  [ "$(git -C "$clone" rev-parse HEAD)" != "$(git -C "$clone" rev-parse origin/main)" ] \
+    || fail "case4: branch collapsed to origin/main — the bad base was trusted"
+  [ "$(git -C "$clone" rev-list --count origin/main..HEAD)" = 2 ] \
+    || fail "case4: expected BOTH agent commits replayed, got $(git -C "$clone" rev-list --count origin/main..HEAD)"
+  grep -q v2 "$clone/feature.txt" || fail "case4: the revise commit's content is missing"
+  ok "case4 (#26): a non-ancestor base is rejected, falling back to a full replay"
+}
+
+# --- Case 5: head_is_base, the push backstop ----------------------------------
+# #25: after a failed rebase the worktree sits at the base with nothing applied.
+# Pushing that wipes the branch, so it must be detected regardless of the cause.
+case5() {
+  local origin="$WORK/c5-origin" clone="$WORK/c5-clone"
+  new_repo "$origin"
+  commit_file "$origin" base.txt base "A base"
+  git clone -q --local "$clone-tmp" 2>/dev/null || git clone -q --local "$origin" "$clone"
+  new_repo "$clone"
+  git -C "$clone" fetch -q origin
+
+  git -C "$clone" checkout -q --detach origin/main
+  head_is_base "$clone" origin/main \
+    || fail "case5: a worktree sitting exactly at the base was not detected"
+
+  commit_file "$clone" feature.txt feature "agent: real change"
+  ! head_is_base "$clone" origin/main \
+    || fail "case5: a worktree with an agent commit was wrongly reported as base-only"
+  ok "case5 (#25): head_is_base detects the unshippable base-only state"
+}
+
 case1
 case2
 case3
+case4
+case5
