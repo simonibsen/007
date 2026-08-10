@@ -107,6 +107,10 @@ case "${1:-}" in
         printf '.agent/\n' >> "$CLONE/.git/info/exclude"
       fi
       git -C "$CLONE" checkout -B "$BRANCH" >/dev/null 2>&1
+      mkdir -p "$CLONE/.agent"
+      # Same one-time base recording as the field-agent dispatch path below (brief may
+      # create the clone/branch before the field agent ever runs).
+      [ -f "$CLONE/.agent/base" ] || git -C "$CLONE" rev-parse HEAD > "$CLONE/.agent/base"
     fi
     mkdir -p "$CLONE/.agent"; rm -f "$CLONE/.agent/$_adv.md"
     _p="$(cat "$HERE/advisors/$_adv.md")"
@@ -289,6 +293,11 @@ if [ ! -d "$CLONE/.git" ]; then
 fi
 git -C "$CLONE" checkout -B "$BRANCH" >/dev/null 2>&1
 mkdir -p "$CLONE/.agent"; rm -f "$CLONE/.agent/handoff.json" "$CLONE/.agent/handoff.json.done"
+# Record the dispatch base ONCE: the clone's HEAD before any agent work, so M can
+# replay only the agent's own commits later (see M's do_rebase). Re-dispatch
+# (revise/pr-fix/answer) re-runs this checkout with HEAD already at the agent's
+# commit — never overwrite, or --onto would have nothing left to replay.
+[ -f "$CLONE/.agent/base" ] || git -C "$CLONE" rev-parse HEAD > "$CLONE/.agent/base"
 
 # Persist the brief so a resume can rebuild context.
 [ -n "$PROMPT" ] && printf '%s' "$PROMPT" > "$CLONE/.agent/brief.md"
