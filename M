@@ -77,6 +77,12 @@ head_is_base() {
 file_findings() {
   local ff="$1/.agent/findings.jsonl" cap="${SANDBOX_FINDINGS_CAP:-10}" lbl="${SANDBOX_FINDINGS_LABEL:-}"
   [ -s "$ff" ] || return 0
+  # `gh issue create` posts as the account gh is authenticated to, whatever
+  # identity signed the commits. On a repo published under a separate identity
+  # that's a public, non-retractable disclosure — so this is opt-out-able.
+  if [ "${SANDBOX_FINDINGS:-1}" = 0 ]; then
+    echo "[findings] SANDBOX_FINDINGS=0 — not filing issues; left in $ff"; return 0
+  fi
   command -v gh >/dev/null || { echo "[findings] gh not installed — skipping"; return 0; }
   case "$(git -C "$MAIN" remote get-url origin 2>/dev/null)" in *github.com*) ;; *) return 0;; esac
   local n=0 title body out rc
@@ -174,6 +180,16 @@ process() {
   fi
   if git -C "$MAIN" push -q origin "${head}:refs/heads/${branch}" --force-with-lease 2>/dev/null; then
     echo "[pushed] $branch @ ${head:0:9}"
+    # `gh pr create` opens the PR as the account gh is authenticated to, which is
+    # independent of the git identity that signed the commits above. On a repo
+    # published under a separate identity that's a public disclosure you can't take
+    # back, so SANDBOX_PR=0 stops cleanly after the signed push.
+    if [ "${SANDBOX_PR:-1}" = 0 ]; then
+      echo "[pr] SANDBOX_PR=0 — signed push done, not opening a PR"
+      git -C "$MAIN" worktree remove -f "$wt" >/dev/null 2>&1 || rm -rf "$wt"
+      mv "$hf" "$hf.done"
+      return
+    fi
     case "$(git -C "$MAIN" remote get-url origin 2>/dev/null)" in
       *github.com*)
         if ! command -v gh >/dev/null; then echo "[pr] gh not installed — signed push done, no PR"
@@ -215,11 +231,15 @@ $(cat "$clone/.agent/review.md")"
 > disagree — the review is advisory, not a gate."
             fi
           fi
-          _prov="---
-<sub>Produced by a [007](https://github.com/simonibsen/007) field agent.</sub>"
-          _body="$_body
+          # Default attribution embeds a personal GitHub URL. SANDBOX_PROVENANCE=""
+          # omits the footer for repos published under a separate identity.
+          _prov="${SANDBOX_PROVENANCE-<sub>Produced by a [007](https://github.com/simonibsen/007) field agent.</sub>}"
+          if [ -n "$_prov" ]; then
+            _body="$_body
 
+---
 $_prov"
+          fi
           if _out="$(cd "$MAIN" && gh pr create $_draft --head "$branch" --base "$BASE" \
                        --title "$_title" --body "$_body" 2>&1)"; then
             _d=""; [ -n "$_draft" ] && _d=" (DRAFT — reviewer requested changes; run: 007 revise ${branch##*/})"
@@ -254,6 +274,16 @@ main() {
   ONCE=0; [ "${1:-}" = "--once" ] && { ONCE=1; shift; }
   MAIN="${1:-$(git rev-parse --show-toplevel)}"; REPO_NAME="$(basename "$MAIN")"
   if [ -f "$MAIN/007.conf" ]; then . "$MAIN/007.conf"; else . "$HERE/007.conf.example"; fi
+  # SANDBOX_ANONYMOUS=1 is the single switch for "this repo is published under an
+  # identity that is not my GitHub account." Commit signing/authoring already follow
+  # the repo's own git config; what leaks is the gh-authenticated account (PRs,
+  # issues) and the attribution footer's personal URL. One flag turns off all three
+  # so anonymity can't be half-configured. Individually-set values still win, so you
+  # can opt back into a specific step deliberately.
+  if [ "${SANDBOX_ANONYMOUS:-0}" = 1 ]; then
+    : "${SANDBOX_PR=0}"; : "${SANDBOX_FINDINGS=0}"; : "${SANDBOX_PROVENANCE=}"
+    export SANDBOX_PR SANDBOX_FINDINGS SANDBOX_PROVENANCE
+  fi
   SANDBOX_HOME="${SANDBOX_HOME:-$HOME/.007}"; BASE="${SANDBOX_PR_BASE:-main}"
   if [ "$ONCE" = 1 ]; then scan; else echo "M watching $SANDBOX_HOME/$REPO_NAME (base=$BASE)"; while true; do scan; sleep 10; done; fi
 }

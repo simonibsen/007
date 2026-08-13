@@ -139,6 +139,37 @@ attached to; otherwise a fresh box runs on the persistent clone.
 Reach for it on a stuck / `needs_input` / `salvaged` task, or for exploratory,
 present-human work — not the fire-and-forget default.
 
+## Publishing under a separate identity
+
+M signs and authors commits from the **repo's own git config**, so a repo
+configured with a pseudonymous identity gets correctly-attributed commits with
+no extra work. What does *not* follow that config is anything routed through
+`gh` — it acts as whatever GitHub account `gh` is authenticated to. So an
+opened PR, an edited PR, or a filed finding-issue appears publicly under your
+personal account even when every commit says otherwise, and that can't be
+fully retracted. The default PR footer also embeds a personal GitHub URL.
+
+If the operator says a repo is pseudonymous, published under a different
+identity, or that they don't want their account/name on it, set **one** flag in
+that project's `007.conf`:
+
+```
+: "${SANDBOX_ANONYMOUS=1}"
+```
+
+It implies `SANDBOX_PR=0` (push, don't open/edit PRs), `SANDBOX_FINDINGS=0`
+(don't file issues), and an empty `SANDBOX_PROVENANCE` (no attribution
+footer) — one switch so anonymity can't end up half-configured. Any of the
+three set explicitly still wins, if you want one step back on deliberately.
+
+The workflow otherwise runs unchanged: sandboxed agent, gate, re-sign, push.
+It stops at the signed push, and the operator opens the PR themselves under
+the identity that owns the repo.
+
+**Don't infer this from the repo name** — ask if it's unclear, and don't record
+which projects are pseudonymous in this file or in the 007 repo, since both are
+shareable and that mapping is itself the thing being protected.
+
 ## Config & gotchas
 
 - One per-project file, `007.conf` (`007 init` scaffolds it): deps build, test
