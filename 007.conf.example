@@ -53,6 +53,25 @@
 : "${SANDBOX_PR_BASE=main}"   # base branch for PRs
 : "${SANDBOX_SIGN=1}"         # 1 = re-sign commits with the host key before push
 
+# ── Publishing under a separate identity ────────────────────────────────
+# Commit signing and authoring already follow the repo's own git config, so a
+# repo configured with a pseudonymous identity gets correctly-signed commits.
+# What does NOT follow that config is anything going through `gh`: it acts as
+# the GitHub account gh is authenticated to. An opened PR or filed issue shows
+# that account publicly and can't be fully retracted.
+#
+# ONE flag covers it, so this can't be half-configured:
+: "${SANDBOX_ANONYMOUS=0}"    # 1 = this repo is published under a non-personal identity
+#
+# It implies the three below. Set any of them explicitly to override.
+: "${SANDBOX_PR=1}"           # 0 = push only; don't create/edit PRs via gh
+: "${SANDBOX_FINDINGS=1}"     # 0 = don't file findings as issues via gh
+
+# Footer appended to PR bodies. Defaults to a 007 attribution link. Set to an
+# empty string to omit it entirely — the default embeds a personal GitHub URL,
+# which is exactly what you don't want on a pseudonymously-published repo.
+: "${SANDBOX_PROVENANCE=<sub>Produced by a [007](https://github.com/simonibsen/007) field agent.</sub>}"
+
 # Bugs the agent flags out of its task scope go to .agent/findings.jsonl (one
 # {"title","body"} per line); M files them as issues on the project repo. Cap per
 # task; optional label (must already exist). The bundled `field-protocol` skill
@@ -62,4 +81,5 @@
 
 export SANDBOX_SETUP SANDBOX_TEST SANDBOX_GATE_TIMEOUT SANDBOX_MAX_TURNS SANDBOX_AGENT_TIMEOUT \
        SANDBOX_DB_URL SANDBOX_DB_PORT SANDBOX_EGRESS_EXTRA SANDBOX_PR_BASE SANDBOX_SIGN \
-       SANDBOX_FINDINGS_CAP SANDBOX_FINDINGS_LABEL SANDBOX_PR_FIX_MAX SANDBOX_PR_WATCH_TIMEOUT
+       SANDBOX_FINDINGS_CAP SANDBOX_FINDINGS_LABEL SANDBOX_PR_FIX_MAX SANDBOX_PR_WATCH_TIMEOUT \
+       SANDBOX_PR SANDBOX_FINDINGS SANDBOX_PROVENANCE SANDBOX_ANONYMOUS
