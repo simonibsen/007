@@ -52,14 +52,16 @@ phase:
 
 ```
 diagnosed: confirmed the stale flag is re-derived at cli.py:4947
+tests-written: added test_span_check_no_warning_when_otel_defaults_enabled; watched it fail before the fix
 implemented: cli.py now calls _resolve_otel_enabled()
-tests-written: added test_span_check_no_warning_when_otel_defaults_enabled
 ready: targeted span-check tests pass; ready for the gate
 ```
 
-Each line is `<phase>: <note>`. Walk `diagnosed → implemented → tests-written →
+Each line is `<phase>: <note>`. Walk `diagnosed → tests-written → implemented →
 ready`, ending with **`ready`** once the change is complete and its targeted tests
-pass. The handler reads your **last** phase — so if you're cut off it knows whether
+pass. The `tests-written` note says the new tests were **watched failing** before
+the implementation: a reviewer reads this trail first, and that is the evidence
+they look for. The handler reads your **last** phase — so if you're cut off it knows whether
 you finished (re-gate and ship) or barely started (discard). Cheap insurance; keep
 it current.
 
