@@ -3,6 +3,9 @@
        alt="007 — license to operate. A sandboxed Claude Code agent fleet; run --dangerously-skip-permissions, safely.">
 </p>
 
+[![CI](https://github.com/simonibsen/007/actions/workflows/ci.yml/badge.svg)](https://github.com/simonibsen/007/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/simonibsen/007)](https://github.com/simonibsen/007/releases)
+
 # 007
 
 007 runs Claude Code agents unattended and in parallel. Each agent runs inside its

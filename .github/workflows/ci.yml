@@ -1,0 +1,16 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: tests/run.sh
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The same gate 007 runs on its own field agents' work in this repo.
+      - name: Run the test gate
+        run: bash tests/run.sh
