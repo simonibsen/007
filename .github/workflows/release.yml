@@ -1,0 +1,37 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+# Never run two releases concurrently: the next version is computed from the tags
+# present at checkout.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Tag + GitHub Release (semantic-release)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create tags and releases
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Every commit since the last tag is needed to compute the next version.
+          fetch-depth: 0
+
+      # Tag-only (config in pyproject.toml): no version-bump commit and no committed
+      # changelog, because main requires signed commits and a bot commit would be
+      # rejected. Release notes live on the GitHub Release; `007 --version` reads the tag.
+      - name: Semantic release (tag + GitHub Release only)
+        uses: python-semantic-release/python-semantic-release@v9
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          commit: false
+          changelog: false
+          tag: true
+          push: true
+          vcs_release: true
+          build: false

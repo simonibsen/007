@@ -5,6 +5,8 @@
 #
 #   M [--once] [main-repo-path]
 set -uo pipefail
+# shellcheck source=lib/version.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/version.sh"
 
 # Re-sign + reset-author the commits unique to the agent's branch, then leave them
 # ready to push. Replays only base..HEAD when a valid dispatch base is recorded
@@ -113,6 +115,14 @@ findings_fallback_body() {
   if attributed; then printf 'Reported by a 007 field agent.'; else printf 'Reported automatically; no description was provided.'; fi
 }
 
+# " v0.4.0" for the footer when this M runs from a released checkout (#21), else
+# nothing: a bare SHA or "unknown" would only clutter it. SANDBOX_VERSION overrides
+# the checkout (tests pin it).
+provenance_version() {
+  local v="${SANDBOX_VERSION-$(sandbox_version "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)")}"
+  case "$v" in v[0-9]*) printf ' %s' "$v" ;; esac
+}
+
 # Compose the PR from the handoff: sets PR_TITLE, PR_BODY, PR_DRAFT ("--draft" or
 # empty) and PR_WHY (the draft reasons, for the operator's terminal). Takes the title
 # pr_title produced, which may be empty. Pure apart from reading the clone's .agent
@@ -166,7 +176,7 @@ $(cat "$clone/.agent/review.md")"
   # The footer embeds a personal GitHub URL; SANDBOX_PROVENANCE="" or attribution off
   # omits it, and an explicitly set SANDBOX_PROVENANCE always wins.
   if attributed; then
-    prov="${SANDBOX_PROVENANCE-<sub>Produced by a [007](https://github.com/simonibsen/007) field agent.</sub>}"
+    prov="${SANDBOX_PROVENANCE-<sub>Produced by a [007$(provenance_version)](https://github.com/simonibsen/007) field agent.</sub>}"
   else
     prov="${SANDBOX_PROVENANCE-}"
   fi

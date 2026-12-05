@@ -1,0 +1,10 @@
+# 007 is not a Python package. This file exists only to configure python-semantic-release,
+# which cuts tag-only releases from Conventional Commit subjects on main
+# (.github/workflows/release.yml).
+[tool.semantic_release]
+tag_format = "v{version}"
+commit_parser = "conventional"
+# While on 0.x, breaking changes bump the minor version; going to 1.0 is a deliberate
+# decision, not a side effect of a commit message.
+major_on_zero = false
+allow_zero_version = true
