@@ -47,9 +47,8 @@ case "${1:-}" in
       [ -f "$hf" ] && { s="READY"; grep -q needs_input "$hf" 2>/dev/null && s="needs_input (007 answer $(basename "$c"))"; }
       [ -f "$hf.done" ] && s="pushed"
       # surface the agent's last progress phase (breadcrumb) while it's live/salvaged
-      # `|| true`: under set -e, awk failing on a clone with no progress file used to end
-      # the whole listing at that clone.
-      ph="$(awk -F: 'NF{p=$1} END{gsub(/^[ \t]+|[ \t]+$/,"",p); print p}' "$c/.agent/progress" 2>/dev/null || true)"
+      # (with its +HH:MM offset when `crumb` wrote it: how far into the run it got)
+      ph="$(last_crumb "$c/.agent/progress")"
       [ -n "$ph" ] && [ ! -f "$hf.done" ] && s="$s · $ph"
       printf '  %-20s %s\n' "$(basename "$c")" "$s"; done; exit 0;;
   logs) exec docker logs -f "007-${2:?usage: logs <task>}";;
@@ -357,6 +356,7 @@ RUN=(--rm --name "007-${SLUG}" --cap-add=NET_ADMIN --cap-add=NET_RAW
   -v "$HERE/worker/init-firewall.sh:/usr/local/bin/init-firewall.sh:ro"
   -v "$HERE/worker/settings.json:/home/dev/.claude/settings.json:ro"
   -v "$HERE/worker/CLAUDE.md:/home/dev/.claude/CLAUDE.md:ro"
+  -v "$HERE/worker/crumb:/usr/local/bin/crumb:ro"
   -v "$HERE/skills/field-protocol:/home/dev/.claude/skills/field-protocol:ro"
   -e SANDBOX_SETUP="${SANDBOX_SETUP:-}" -e SANDBOX_TEST="${SANDBOX_TEST:-}" -e SANDBOX_GATE_TIMEOUT="${SANDBOX_GATE_TIMEOUT:-}" -e SANDBOX_AGENT_TIMEOUT="${SANDBOX_AGENT_TIMEOUT:-}"
   -e SANDBOX_ALLOW_DOMAINS="${SANDBOX_EGRESS_EXTRA:-}"

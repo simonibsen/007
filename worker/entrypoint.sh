@@ -17,6 +17,8 @@ set_phase() {
     && mv -f /workspace/.agent/phase.tmp /workspace/.agent/phase
 }
 set_phase setup
+# Dispatch start, for the +HH:MM offsets `crumb` puts on the agent's breadcrumbs (#30).
+date +%s > /workspace/.agent/started
 
 # Pass allowlist as ARGS (sudo strips env). Fail-CLOSED: if the firewall can't be
 # applied, refuse to run the agent rather than run it with open egress.
@@ -121,9 +123,10 @@ fi
 BRANCH="$(git -C /workspace rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
 SUMMARY="$(cat /workspace/.agent/summary.txt 2>/dev/null || true)"
 # The agent leaves a breadcrumb trail in .agent/progress (one "phase: note" line
-# per milestone). Read the LAST phase so a cut-off agent's state reaches M and the
-# operator, instead of just a bare tests_passed + an empty summary.
-PHASE="$(awk -F: 'NF{p=$1} END{gsub(/^[ \t]+|[ \t]+$/,"",p); print p}' /workspace/.agent/progress 2>/dev/null)"
+# per milestone, optionally prefixed "+HH:MM " by `crumb`). Read the LAST phase so a
+# cut-off agent's state reaches M and the operator, instead of just a bare
+# tests_passed + an empty summary. Same parse as last_crumb in lib/status.sh.
+PHASE="$(awk 'NF{l=$0; sub(/^[ \t]*\+[0-9]+:[0-9]+[ \t]+/,"",l); split(l,a,":"); p=a[1]} END{gsub(/^[ \t]+|[ \t]+$/,"",p); print p}' /workspace/.agent/progress 2>/dev/null)"
 # Honest status: a run cut off by the wall-clock cap is "salvaged", not "ready";
 # record what cut it. (M still ships only on a green gate — this is for reporting.)
 CUT_BY=""; [ "$AGENT_RC" = 124 ] && CUT_BY="agent-timeout"

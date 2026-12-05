@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# crumb <phase> "<note>" — append a breadcrumb to .agent/progress, prefixed with the
+# time since this dispatch began (+HH:MM), e.g. "+00:31 implemented: added the cache".
+# The offset shows where the wall-clock budget went: a stuck agent and a slow one
+# leave different gaps (#30). It records when the note was written, not when the work
+# happened, so it is not evidence of test-first order.
+set -uo pipefail
+phase="${1:?usage: crumb <phase> \"<note>\"}"; shift
+dir="${CRUMB_DIR:-/workspace/.agent}"
+start="$(cat "$dir/started" 2>/dev/null)"
+prefix=""
+case "$start" in
+  ''|*[!0-9]*) ;;   # no dispatch time recorded: write the line unprefixed
+  *) s=$(( $(date +%s) - start )); [ "$s" -lt 0 ] && s=0
+     prefix="$(printf '+%02d:%02d ' $(( s / 3600 )) $(( s % 3600 / 60 )))" ;;
+esac
+printf '%s%s: %s\n' "$prefix" "$phase" "$*" >> "$dir/progress"

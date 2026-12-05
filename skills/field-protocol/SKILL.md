@@ -47,17 +47,26 @@ in addition to the project's own `CLAUDE.md`.
 
 You run under a wall-clock cap. If you hit it mid-task the container **salvages**
 your work automatically — but it can only report what you left behind. So as you
-go, append a one-line milestone to **`.agent/progress`** each time you finish a
-phase:
+go, record a one-line milestone each time you finish a phase, with the `crumb`
+command:
 
-```
-diagnosed: confirmed the stale flag is re-derived at cli.py:4947
-tests-written: added test_span_check_no_warning_when_otel_defaults_enabled; watched it fail before the fix
-implemented: cli.py now calls _resolve_otel_enabled()
-ready: targeted span-check tests pass; ready for the gate
+```bash
+crumb diagnosed "confirmed the stale flag is re-derived at cli.py:4947"
 ```
 
-Each line is `<phase>: <note>`. Walk `diagnosed → tests-written → implemented →
+It appends to **`.agent/progress`** and prefixes the time since dispatch, so the
+trail shows where your wall-clock budget went:
+
+```
++00:04 diagnosed: confirmed the stale flag is re-derived at cli.py:4947
++00:11 tests-written: added test_span_check_no_warning_when_otel_defaults_enabled; watched it fail before the fix
++00:19 implemented: cli.py now calls _resolve_otel_enabled()
++00:22 ready: targeted span-check tests pass; ready for the gate
+```
+
+Write each crumb when you reach that phase, not in a batch at the end: a batch
+makes every offset the same and the trail tells nobody anything. Each line is
+`<phase>: <note>`. Walk `diagnosed → tests-written → implemented →
 ready`, ending with **`ready`** once the change is complete and its targeted tests
 pass. The `tests-written` note says the new tests were **watched failing** before
 the implementation: a reviewer reads this trail first, and that is the evidence
