@@ -33,6 +33,13 @@ fi
 REPO="$(git rev-parse --show-toplevel)"; REPO_NAME="$(basename "$REPO")"
 if [ -f "$REPO/007.conf" ]; then . "$REPO/007.conf"; else . "$HERE/007.conf.example"; fi
 VENV_VOL="007-venv-${REPO_NAME}"
+# Where the worker reaches the project DB (#17). By default it goes out to the host
+# gateway; when the DB is itself a container, SANDBOX_DOCKER_NETWORK puts the worker on
+# that container's network and SANDBOX_DB_HOST names it, so queries go container to
+# container instead of out of the VM and back. Every docker run below uses NET_ARGS.
+DB_HOST="${SANDBOX_DB_HOST:-host.docker.internal}"
+NET_ARGS=(--add-host=host.docker.internal:host-gateway)
+[ -n "${SANDBOX_DOCKER_NETWORK:-}" ] && NET_ARGS+=(--network "$SANDBOX_DOCKER_NETWORK")
 
 case "${1:-}" in
   status)
@@ -88,15 +95,15 @@ case "${1:-}" in
       echo "007: attaching to running 007-$_sl"; exec docker exec -it -w /workspace "007-$_sl" bash
     fi
     DB_URL="${SANDBOX_DB_URL:-}"; DB_URL="${DB_URL//%TASK%/$_sl}"
-    SHELL_RUN=(-it --rm --add-host=host.docker.internal:host-gateway
+    SHELL_RUN=(-it --rm "${NET_ARGS[@]}"
       -v "$_clone:/workspace:rw" -v "$VENV_VOL:/opt/venv" -w /workspace
       -e DATABASE_URL="$DB_URL" -e ENABLE_DB_TESTS=1 -e OTEL_ENABLED=false)
     SHELL_INIT='export PATH=/opt/venv/bin:$PATH PYTHONPATH=/workspace/src; git config --global --add safe.directory /workspace 2>/dev/null'
     if [ "$_mode" = "--locked" ]; then
       SHELL_RUN+=(--cap-add=NET_ADMIN --cap-add=NET_RAW
         -v "$HERE/worker/init-firewall.sh:/usr/local/bin/init-firewall.sh:ro"
-        -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}" -e SANDBOX_ALLOW_DOMAINS="${SANDBOX_EGRESS_EXTRA:-}")
-      SHELL_INIT='sudo /usr/local/bin/init-firewall.sh host.docker.internal "$SANDBOX_DB_PORT" "$SANDBOX_ALLOW_DOMAINS" >&2; '"$SHELL_INIT"
+        -e SANDBOX_DB_HOST="$DB_HOST" -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}" -e SANDBOX_ALLOW_DOMAINS="${SANDBOX_EGRESS_EXTRA:-}")
+      SHELL_INIT='sudo /usr/local/bin/init-firewall.sh "$SANDBOX_DB_HOST" "$SANDBOX_DB_PORT" "$SANDBOX_ALLOW_DOMAINS" >&2; '"$SHELL_INIT"
     fi
     echo "007: debug shell in $2's box — /workspace = clone · venv on PATH · DB=${DB_URL:-none}${_mode:+ · $_mode}"
     exec docker run "${SHELL_RUN[@]}" --entrypoint bash "$IMAGE" -c "$SHELL_INIT; exec bash"
@@ -139,13 +146,13 @@ case "${1:-}" in
 Task / issue:
 $_ask"
     ADV=(--rm --name "007-${SLUG}" --cap-add=NET_ADMIN --cap-add=NET_RAW
-      --add-host=host.docker.internal:host-gateway
+      "${NET_ARGS[@]}"
       -v "$CLONE:/workspace:rw" -v "$VENV_VOL:/opt/venv"
       -v "$HERE/worker/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro"
       -v "$HERE/worker/init-firewall.sh:/usr/local/bin/init-firewall.sh:ro"
       -v "$HERE/worker/settings.json:/home/dev/.claude/settings.json:ro"
       -e SANDBOX_ADVISOR="$_adv" -e SANDBOX_ALLOW_DOMAINS="${SANDBOX_EGRESS_EXTRA:-}"
-      -e SANDBOX_DB_HOST=host.docker.internal -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}"
+      -e SANDBOX_DB_HOST="$DB_HOST" -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}"
       -e SANDBOX_AGENT_TIMEOUT="${SANDBOX_AGENT_TIMEOUT:-}"
       -e OTEL_ENABLED=false -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1)
     [ -n "${ANTHROPIC_API_KEY:-}" ]       && ADV+=(-e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY")
@@ -354,7 +361,7 @@ fi
 DB_URL="${SANDBOX_DB_URL:-}"; DB_URL="${DB_URL//%TASK%/$SLUG}"
 
 RUN=(--rm --name "007-${SLUG}" --cap-add=NET_ADMIN --cap-add=NET_RAW
-  --add-host=host.docker.internal:host-gateway
+  "${NET_ARGS[@]}"
   -v "$CLONE:/workspace:rw" -v "$VENV_VOL:/opt/venv"
   -v "$HERE/worker/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro"
   -v "$HERE/worker/init-firewall.sh:/usr/local/bin/init-firewall.sh:ro"
@@ -366,7 +373,7 @@ RUN=(--rm --name "007-${SLUG}" --cap-add=NET_ADMIN --cap-add=NET_RAW
   -v "$HERE/skills/field-protocol:/home/dev/.claude/skills/field-protocol:ro"
   -e SANDBOX_SETUP="${SANDBOX_SETUP:-}" -e SANDBOX_TEST="${SANDBOX_TEST:-}" -e SANDBOX_GATE_TIMEOUT="${SANDBOX_GATE_TIMEOUT:-}" -e SANDBOX_AGENT_TIMEOUT="${SANDBOX_AGENT_TIMEOUT:-}"
   -e SANDBOX_ALLOW_DOMAINS="${SANDBOX_EGRESS_EXTRA:-}"
-  -e SANDBOX_DB_HOST=host.docker.internal -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}"
+  -e SANDBOX_DB_HOST="$DB_HOST" -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}"
   -e DATABASE_URL="$DB_URL" -e ENABLE_DB_TESTS=1 -e OTEL_ENABLED=false
   -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1)
 # Forward whichever host auth is present — never inject an empty secret.

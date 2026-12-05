@@ -232,6 +232,27 @@ The first run builds a cached dependency virtualenv, so later runs start
 quickly. A gate that hangs or is blocked by the firewall fails closed when it
 times out.
 
+### Gate speed on a Mac
+
+On macOS, Docker runs inside a Linux VM (colima, Docker Desktop and similar), and
+everything shares that VM's CPU and memory: every worker, its test run, and a
+project database if that is a container too. A VM sized for light use makes a
+heavy gate many times slower than the same tests run locally, and can push it
+past `SANDBOX_GATE_TIMEOUT`. Before raising the timeout, check the VM:
+
+- **Give it more CPUs and memory.** With colima, set `cpu` and `memory` in
+  `~/.colima/default/colima.yaml` and restart it (`colima stop && colima start`).
+  `memory` is a ceiling the VM grows into under load, not memory it holds idle.
+- **Prefer the native VM type.** colima's `vz` backend is lighter than `qemu` and
+  is the only one that supports `virtiofs`, its fastest file sharing. Switching
+  means recreating the VM (`colima delete`, then
+  `colima start --vm-type vz --mount-type virtiofs`), rebuilding the `007-worker`
+  image, and letting the dependency cache rebuild.
+- **Keep database traffic inside the VM.** If the project database is a container,
+  set `SANDBOX_DOCKER_NETWORK` and `SANDBOX_DB_HOST` in `007.conf` so workers
+  reach it directly on its Docker network instead of through the host gateway.
+  `SANDBOX_DB_URL` then uses that host name and the container's own port.
+
 ## The flow
 
 ```mermaid
