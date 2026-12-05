@@ -30,6 +30,11 @@ in addition to the project's own `CLAUDE.md`.
    passes with or without your change doesn't count. If no failing test is possible
    (a pure rename, a docs-only change), write one line saying why to
    `.agent/no-failing-test`; it appears in the PR.
+   If the repo has a **`007.policy.yaml`**, read it before you start. Each rule there
+   is a hard project rule (for example: no schema changes without the owner). Your
+   change is checked against it after handoff, and a match opens the PR as a draft
+   for the owner. If the task can't be done without breaking a rule, stop and ask
+   (`.agent/questions.md`) rather than work around it.
 2. **Commit** your work locally with a clear Conventional-Commit message. (If you
    truly cannot commit, the container auto-commits your changes as a backstop —
    but always try to commit yourself.)

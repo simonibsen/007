@@ -1,0 +1,31 @@
+# 007.policy.yaml — rules a field agent's change is checked against before its PR opens.
+# Copy to your repo root as 007.policy.yaml (`007 init` does). Two things read it:
+#   - the agent, which is told to read it before starting, so most changes comply;
+#   - M, which checks every change against it deterministically and, on a match, opens
+#     the PR as a draft labelled with on_match. 007 pr-watch never merges such a PR.
+# M reads this file from the base branch, so a change cannot edit its own rules; a
+# change that edits this file is itself flagged.
+#
+# What must never be done automatically in this repo? Common answers: schema changes
+# (DDL), production writes, deletions of data, secrets, dependency changes, CI config.
+#
+# A rule matches when any of its criteria match:
+#   detect:   a built-in detector. schema_ddl = CREATE/ALTER/DROP of tables, indexes,
+#             views, types, extensions…, or any change under migrations/ or to a .sql file
+#   paths:    regexes tested against each changed path
+#   pattern:  a regex tested against each added line
+# Use single quotes for regexes. on_match defaults to needs-owner-approval.
+
+rules:
+  - id: ddl-owner-approval
+    detect: schema_ddl
+    on_match: needs-owner-approval
+    message: "All DDL requires explicit owner approval."
+
+  - id: dependency-changes
+    paths: ['(^|/)(requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|package(-lock)?\.json|go\.(mod|sum))$']
+    message: "Dependency changes need the owner's approval."
+
+  - id: ci-config
+    paths: ['^\.github/']
+    message: "CI configuration changes need the owner's approval."

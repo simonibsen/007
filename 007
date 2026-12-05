@@ -28,7 +28,14 @@ case "${1:-}" in --version|version) echo "007 $(sandbox_version "$HERE")"; exit 
 
 if [ "${1:-}" = "init" ]; then
   DEST="${2:-$(pwd)}"; cp "$HERE/007.conf.example" "$DEST/007.conf"
-  echo "wrote $DEST/007.conf — edit it, then run '007 <task>' from $DEST"; exit 0
+  echo "wrote $DEST/007.conf — edit it, then run '007 <task>' from $DEST"
+  if [ ! -e "$DEST/007.policy.yaml" ]; then
+    cp "$HERE/007.policy.yaml.example" "$DEST/007.policy.yaml"
+    echo "wrote $DEST/007.policy.yaml — decide what must never be done automatically here"
+    echo "  (DDL, production writes, data deletion, secrets, dependency or CI changes),"
+    echo "  keep the rules that apply, and commit it: M reads it from the base branch."
+  fi
+  exit 0
 fi
 
 REPO="$(git rev-parse --show-toplevel)"; REPO_NAME="$(basename "$REPO")"
@@ -284,6 +291,14 @@ change, or the real fix needs a decision you can't make from the brief, say so i
         if [ "$_pstate" != OPEN ]; then echo "#$t: ${_pstate:-no-PR} — skipping"; _done="$_done$t "; _acted=1; continue; fi
         case "$_mss" in
           CLEAN)
+            # A PR M labelled for owner approval (project policy, #7) is never
+            # auto-merged, even after someone marks it ready: the owner merges it.
+            _hold="$(cat "$SANDBOX_HOME/$REPO_NAME/$t/.agent/hold-labels" 2>/dev/null),needs-owner-approval"
+            _labels=",$( (cd "$REPO" && gh pr view "$_b" --json labels -q '[.labels[].name]|join(",")') 2>/dev/null ),"
+            _held=""; for _l in ${_hold//,/ }; do case "$_labels" in *",$_l,"*) _held="$_l";; esac; done
+            if [ -n "$_held" ]; then
+              _done="$_done$t "; echo "#$t carries '$_held' — left for the owner to merge"; _acted=1; continue
+            fi
             if (cd "$REPO" && gh pr merge "$_b" --squash --delete-branch >/dev/null 2>&1); then
               _done="$_done$t "; echo "#$t MERGED"; _acted=1; break; fi ;;
           BEHIND)
