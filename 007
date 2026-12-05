@@ -357,6 +357,8 @@ RUN=(--rm --name "007-${SLUG}" --cap-add=NET_ADMIN --cap-add=NET_RAW
   -v "$HERE/worker/settings.json:/home/dev/.claude/settings.json:ro"
   -v "$HERE/worker/CLAUDE.md:/home/dev/.claude/CLAUDE.md:ro"
   -v "$HERE/worker/crumb:/usr/local/bin/crumb:ro"
+  -v "$HERE/worker/revert-check.sh:/usr/local/bin/revert-check.sh:ro"
+  -e SANDBOX_REVERT_TEST="${SANDBOX_REVERT_TEST:-}" -e SANDBOX_TEST_PATTERN="${SANDBOX_TEST_PATTERN:-}"
   -v "$HERE/skills/field-protocol:/home/dev/.claude/skills/field-protocol:ro"
   -e SANDBOX_SETUP="${SANDBOX_SETUP:-}" -e SANDBOX_TEST="${SANDBOX_TEST:-}" -e SANDBOX_GATE_TIMEOUT="${SANDBOX_GATE_TIMEOUT:-}" -e SANDBOX_AGENT_TIMEOUT="${SANDBOX_AGENT_TIMEOUT:-}"
   -e SANDBOX_ALLOW_DOMAINS="${SANDBOX_EGRESS_EXTRA:-}"

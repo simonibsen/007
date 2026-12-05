@@ -24,6 +24,12 @@ in addition to the project's own `CLAUDE.md`.
 ## Deliverables (the handoff contract)
 1. **Do the task**, honoring the repo's own conventions. If the repo requires
    test-driven development, write the failing test first.
+   Your tests must be able to fail. If the project enables the revert check, the
+   container puts your non-test changes back after the gate and reruns only the test
+   files you changed; at least one must fail, or the PR opens as a draft. A test that
+   passes with or without your change doesn't count. If no failing test is possible
+   (a pure rename, a docs-only change), write one line saying why to
+   `.agent/no-failing-test`; it appears in the PR.
 2. **Commit** your work locally with a clear Conventional-Commit message. (If you
    truly cannot commit, the container auto-commits your changes as a backstop —
    but always try to commit yourself.)
