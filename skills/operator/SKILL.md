@@ -203,7 +203,7 @@ shareable and that mapping is itself the thing being protected.
   but records the call to `.agent/decisions.md`; M surfaces these as a "Design
   calls" section in the PR for you to confirm at review.
 - **Progress is visible; salvage is honest.** The agent drops milestone breadcrumbs
-  to `.agent/progress` (`diagnosed → implemented → tests-written → ready`); `007
+  to `.agent/progress` (`diagnosed → tests-written → implemented → ready`); `007
   status` shows the live phase. If the wall-clock cap cuts a run off, it's tagged
   `salvaged` (not `ready`) and M reports the phase it reached on a skip — so a
   finished-but-cut run (→ `007 shell <task>` to re-gate) is distinguishable from one
