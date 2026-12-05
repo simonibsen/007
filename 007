@@ -16,6 +16,8 @@
 #   007 init [dir]                   # scaffold 007.conf into another repo
 #   007 --version                    # the checkout's release tag (see lib/version.sh)
 #   007 ledger [--merged]            # outcome ledger: every run M finished, cost, model
+#   007 --n <k> <task> "<brief>"     # compete: k candidates on one brief…
+#   007 judge <task> [--pick <cand>] # …then a judge (or you) chooses one for M to ship
 #
 # Host auth (supply any one): ANTHROPIC_API_KEY (API billing) · CLAUDE_CODE_OAUTH_TOKEN
 # (Max/Pro subscription — from `claude setup-token`) · a persisted ~/.claude login.
@@ -48,6 +50,29 @@ VENV_VOL="007-venv-${REPO_NAME}"
 DB_HOST="${SANDBOX_DB_HOST:-host.docker.internal}"
 NET_ARGS=(--add-host=host.docker.internal:host-gateway)
 [ -n "${SANDBOX_DOCKER_NETWORK:-}" ] && NET_ARGS+=(--network "$SANDBOX_DOCKER_NETWORK")
+
+# Run a read-only advisor agent (brief, review, judge) over <clone>: contained and
+# firewalled like a field agent, but it produces a document, not a diff, so
+# SANDBOX_ADVISOR tells the entrypoint to skip the commit, gate and handoff.
+run_advisor() {
+  local mode="$1" clone="$2" slug="$3" prompt="$4"
+  local adv=(--rm --name "007-${slug}" --cap-add=NET_ADMIN --cap-add=NET_RAW
+    "${NET_ARGS[@]}"
+    -v "$clone:/workspace:rw" -v "$VENV_VOL:/opt/venv"
+    -v "$HERE/worker/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro"
+    -v "$HERE/worker/init-firewall.sh:/usr/local/bin/init-firewall.sh:ro"
+    -v "$HERE/worker/settings.json:/home/dev/.claude/settings.json:ro"
+    -e SANDBOX_ADVISOR="$mode" -e SANDBOX_ALLOW_DOMAINS="${SANDBOX_EGRESS_EXTRA:-}"
+    -e SANDBOX_DB_HOST="$DB_HOST" -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}"
+    -e SANDBOX_AGENT_TIMEOUT="${SANDBOX_AGENT_TIMEOUT:-}"
+    -e OTEL_ENABLED=false -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1)
+  [ -n "${ANTHROPIC_API_KEY:-}" ]       && adv+=(-e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY")
+  [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && adv+=(-e CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN")
+  if [ -t 1 ]; then adv+=(-it); else adv+=(-i); fi
+  echo "007 '$slug' → advising ($mode) · $clone"
+  docker run "${adv[@]}" "$IMAGE" \
+    claude --dangerously-skip-permissions --max-turns "${SANDBOX_MAX_TURNS:-80}" -p "$prompt"
+}
 
 case "${1:-}" in
   status)
@@ -157,26 +182,69 @@ case "${1:-}" in
 
 Task / issue:
 $_ask"
-    ADV=(--rm --name "007-${SLUG}" --cap-add=NET_ADMIN --cap-add=NET_RAW
-      "${NET_ARGS[@]}"
-      -v "$CLONE:/workspace:rw" -v "$VENV_VOL:/opt/venv"
-      -v "$HERE/worker/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro"
-      -v "$HERE/worker/init-firewall.sh:/usr/local/bin/init-firewall.sh:ro"
-      -v "$HERE/worker/settings.json:/home/dev/.claude/settings.json:ro"
-      -e SANDBOX_ADVISOR="$_adv" -e SANDBOX_ALLOW_DOMAINS="${SANDBOX_EGRESS_EXTRA:-}"
-      -e SANDBOX_DB_HOST="$DB_HOST" -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}"
-      -e SANDBOX_AGENT_TIMEOUT="${SANDBOX_AGENT_TIMEOUT:-}"
-      -e OTEL_ENABLED=false -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1)
-    [ -n "${ANTHROPIC_API_KEY:-}" ]       && ADV+=(-e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY")
-    [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && ADV+=(-e CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN")
-    [ -t 1 ] && ADV+=(-it) || ADV+=(-i)
-    echo "007 '$SLUG' → advising ($_adv) · $CLONE"
-    docker run "${ADV[@]}" "$IMAGE" \
-      claude --dangerously-skip-permissions --max-turns "${SANDBOX_MAX_TURNS:-80}" -p "$_p"
+    run_advisor "$_adv" "$CLONE" "$SLUG" "$_p"
     _doc="$CLONE/.agent/$_adv.md"
     echo; echo "===== $_adv · $SLUG ====="
     if [ -s "$_doc" ]; then cat "$_doc"; echo; echo "(saved at $_doc)"
     else echo "(no $_adv.md produced — see the agent output above)"; fi
+    exit 0
+    ;;
+  judge)
+    # Compete mode (#6): pick one of the candidates `007 --n K <task>` dispatched. Only
+    # candidates whose gate passed are eligible. With one, it is chosen outright; with
+    # more, a read-only judge compares their diffs and writes a one-word token naming
+    # the winner. A token that doesn't name an eligible candidate chooses nothing: the
+    # operator decides with --pick. M then ships the chosen one and discards the rest.
+    _g="${2:?usage: 007 judge <task> [--pick <candidate>]}"; _g="${_g//[^a-zA-Z0-9_-]/_}"
+    _cands=""; _ready=""; _wait=""
+    for _c in "$SANDBOX_HOME/$REPO_NAME/$_g"-c*; do
+      [ "$(cat "$_c/.agent/compete" 2>/dev/null)" = "$_g" ] || continue
+      _s="$(basename "$_c")"; _cands="$_cands $_s"
+      if [ -f "$_c/.agent/handoff.json" ]; then
+        [ "$(jq -r '.tests_passed' "$_c/.agent/handoff.json" 2>/dev/null)" = true ] && _ready="$_ready $_s"
+      else _wait="$_wait $_s"; fi
+    done
+    [ -n "$_cands" ] || { echo "no compete candidates for $_g (dispatch with: 007 --n <k> $_g \"<brief>\")"; exit 1; }
+    choose() {   # choose <winner> <how>: mark the winner chosen, every other candidate discarded
+      for _s in $_cands; do
+        _c="$SANDBOX_HOME/$REPO_NAME/$_s"
+        if [ "$_s" = "$1" ]; then printf '%s\n' "$2" > "$_c/.agent/chosen"; rm -f "$_c/.agent/discarded"
+        else touch "$_c/.agent/discarded"; rm -f "$_c/.agent/chosen"; fi
+      done
+      echo "chose $1 ($2); the other candidates are discarded. Ship it: M --once"
+    }
+    if [ "${3:-}" = "--pick" ]; then
+      case " $_cands " in *" ${4:-} "*) choose "$4" "picked by the operator"; exit 0;; esac
+      echo "'${4:-}' is not a candidate of $_g:$_cands"; exit 1
+    fi
+    [ -z "$_wait" ] || { echo "still running:$_wait — judge once every candidate has handed off"; exit 1; }
+    set -- $_ready
+    case $# in
+      0) echo "no candidate of $_g passed its gate:$_cands — nothing to choose"; exit 1;;
+      1) choose "$1" "the only candidate whose gate passed"; exit 0;;
+    esac
+    # A judge workspace: the repo at the candidates' base, with each eligible
+    # candidate's diff, handoff and summary under .agent/candidates/.
+    _first="$SANDBOX_HOME/$REPO_NAME/$1"; _j="$SANDBOX_HOME/$REPO_NAME/$_g.judge"
+    rm -rf "$_j"; git clone -q --local "$REPO" "$_j" >/dev/null
+    git -C "$_j" remote remove origin 2>/dev/null || true
+    printf '.agent/\n' >> "$_j/.git/info/exclude"
+    git -C "$_j" checkout -q --detach "$(cat "$_first/.agent/base")" 2>/dev/null || true
+    mkdir -p "$_j/.agent/candidates"; cp "$_first/.agent/brief.md" "$_j/.agent/brief.md" 2>/dev/null || true
+    for _s in $_ready; do
+      _c="$SANDBOX_HOME/$REPO_NAME/$_s"; _d="$_j/.agent/candidates/$_s"; mkdir -p "$_d"
+      git -C "$_c" diff "$(cat "$_c/.agent/base")" "work/$_s" > "$_d/diff.patch"
+      cp "$_c/.agent/handoff.json" "$_d/"; cp "$_c/.agent/summary.txt" "$_d/" 2>/dev/null || true
+    done
+    run_advisor judge "$_j" "$_g-judge" "$(cat "$HERE/advisors/judge.md")" || true
+    _w="$(cat "$_j/.agent/winner" 2>/dev/null | tr -d '[:space:]' || true)"
+    echo; echo "===== judge · $_g ====="; cat "$_j/.agent/judge.md" 2>/dev/null || echo "(no judge.md produced)"
+    case " $_ready " in
+      *" $_w "*) [ -n "$_w" ] || { echo "no winner token — choose with: 007 judge $_g --pick <candidate>"; exit 1; }
+                 cp "$_j/.agent/judge.md" "$SANDBOX_HOME/$REPO_NAME/$_w/.agent/judge.md" 2>/dev/null || true
+                 choose "$_w" "chosen by the judge from $# candidates";;
+      *) echo "the judge named '${_w:-nothing}', not an eligible candidate ($_ready ) — choose with: 007 judge $_g --pick <candidate>"; exit 1;;
+    esac
     exit 0
     ;;
   revise)
@@ -329,6 +397,25 @@ change, or the real fix needs a decision you can't make from the brief, say so i
     ;;
 esac
 
+# Compete mode (#6): K candidates on one brief, each its own detached clone and branch
+# (<task>-c1 … -cK). M holds them until `007 judge <task>` chooses one. Costs about K
+# times one run, so keep it for tasks where a first-shot guess is expensive.
+if [ "${1:-}" = "--n" ]; then
+  _k="${2:?usage: 007 --n <k> <task> \"<brief>\"}"; _t="${3:?usage: 007 --n <k> <task> \"<brief>\"}"
+  _b="${4:?compete mode needs a brief}"; _g="${_t//[^a-zA-Z0-9_-]/_}"
+  case "$_k" in ''|*[!0-9]*|0|1) echo "--n needs a number of candidates of 2 or more"; exit 1;; esac
+  for _i in $(seq 1 "$_k"); do
+    SANDBOX_COMPETE="$_g" "$0" --detach "$_g-c$_i" "$_b
+
+--- Compete ---
+You are candidate $_i of $_k working on this brief independently; the others are
+solving it in parallel and a judge will choose one to ship. Take the approach you judge
+best on its merits."
+  done
+  echo "dispatched $_k candidates for $_g — when all have handed off: 007 judge $_g"
+  exit 0
+fi
+
 DETACH=0; [ "${1:-}" = "--detach" ] && { DETACH=1; shift; }
 TASK="${1:?usage: 007 [--detach] <task> [\"prompt\"] | status|logs|stop|init}"
 PROMPT="${2:-}"; SLUG="${TASK//[^a-zA-Z0-9_-]/_}"; BRANCH="work/${SLUG}"
@@ -351,6 +438,9 @@ rm -f "$CLONE/.agent/review.md" "$CLONE/.agent/verdict" "$CLONE/.agent/review.he
 # (revise/pr-fix/answer) re-runs this checkout with HEAD already at the agent's
 # commit — never overwrite, or --onto would have nothing left to replay.
 [ -f "$CLONE/.agent/base" ] || git -C "$CLONE" rev-parse HEAD > "$CLONE/.agent/base"
+
+# A compete candidate (#6): M holds it until `007 judge` chooses among the group.
+[ -n "${SANDBOX_COMPETE:-}" ] && printf '%s' "$SANDBOX_COMPETE" > "$CLONE/.agent/compete"
 
 # Persist the brief so a resume can rebuild context.
 [ -n "$PROMPT" ] && printf '%s' "$PROMPT" > "$CLONE/.agent/brief.md"
