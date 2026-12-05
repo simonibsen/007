@@ -109,6 +109,33 @@ if [ -n "$(git -C /workspace status --porcelain)" ]; then
   git -C /workspace commit -q -m "${_msg:-WIP: uncommitted 007 field-agent changes (no summary)}" || true
 fi
 
+# 3b) template-database prep (#9). Initialising a fresh test database per worker
+# (schema, extensions) can dominate the gate. A project can instead build one
+# initialised template per schema version and have its test setup create each worker's
+# database from it (CREATE DATABASE … TEMPLATE …), which copies in seconds.
+# SANDBOX_DB_PREP builds it; SANDBOX_DB_PREP_KEY prints what the template depends on
+# (e.g. `cat sql/schema.sql migrations/*.sql`), hashed into SANDBOX_DB_TEMPLATE_KEY.
+# The project names its template with that key, so workers on different schemas never
+# clobber each other's, and each key is built once for the whole fleet (lock + marker
+# on the shared volume). A failed prep is reported and the gate runs anyway: the test
+# setup is expected to fall back to a full init when the template is missing.
+if [ -n "${SANDBOX_DB_PREP:-}" ]; then
+  set_phase db-prep
+  SANDBOX_DB_TEMPLATE_KEY="$(cd /workspace && bash -c "${SANDBOX_DB_PREP_KEY:-true}" 2>/dev/null | sha256sum | cut -c1-12)"
+  export SANDBOX_DB_TEMPLATE_KEY
+  (
+    flock -w "${SANDBOX_GATE_LOCK_WAIT:-1800}" 8 || echo "007: no db-prep slot — preparing anyway" >&2
+    if [ ! -e "/opt/venv/.db-prep.$SANDBOX_DB_TEMPLATE_KEY" ]; then
+      echo "007: preparing the template database (key $SANDBOX_DB_TEMPLATE_KEY)…" >&2
+      if (cd /workspace && timeout -k 10 "${SANDBOX_GATE_TIMEOUT:-900}" bash -c "$SANDBOX_DB_PREP"); then
+        touch "/opt/venv/.db-prep.$SANDBOX_DB_TEMPLATE_KEY"
+      else
+        echo "007: template database prep FAILED — the gate runs without it" >&2
+      fi
+    fi
+  ) 8>/opt/venv/.db-prep.lock
+fi
+
 # 4) gate + handoff marker (consumed by the host supervisor)
 GATE_OK=false; GATE_SECONDS=""
 if [ -n "${SANDBOX_TEST:-}" ]; then
