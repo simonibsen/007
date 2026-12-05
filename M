@@ -80,6 +80,29 @@ drop_stale_review() {
   rm -f "$clone/.agent/review.md" "$clone/.agent/verdict" "$clone/.agent/review.head"
 }
 
+# The revert check's result (#31) decides two things: whether the PR opens as a draft,
+# and what the body says about it. Drafts when the new tests pass without the change,
+# when source changed with no test, or when the check couldn't run cleanly: in each, a
+# green gate says nothing about whether the tests would catch a regression. Fails
+# closed only on results the entrypoint actually produced; a project that never turned
+# the check on (no result, or not-configured) gets neither a draft nor a note.
+revert_check_drafts() {
+  case "$1" in not-caught|no-new-tests|inconclusive) return 0 ;; *) return 1 ;; esac
+}
+revert_check_note() {
+  local result="$1" detail="$2"
+  case "$result" in
+    caught)     printf '%s' "Revert check passed: $detail." ;;
+    opted-out)  printf '%s' "> **Revert check skipped by the agent.** Its reason: $detail" ;;
+    not-caught) printf '%s' "> **Revert check failed — opened as a draft.** $detail. These tests don't
+> exercise the change, so they wouldn't catch it regressing. Strengthen them before marking ready." ;;
+    no-new-tests) printf '%s' "> **No test covers this change — opened as a draft.** $detail. Add a test that
+> fails without the change, or mark ready if none is possible and say why." ;;
+    inconclusive) printf '%s' "> **Revert check could not run — opened as a draft.** $detail. Check by hand
+> that the new tests fail without the change before marking ready." ;;
+  esac
+}
+
 # True when the worktree HEAD is just the base — nothing of the agent's replayed onto
 # it. Force-pushing that state wipes the branch, so it is never shippable, whatever
 # produced it (#25). Separate function so tests/run.sh can exercise it directly.
@@ -153,6 +176,9 @@ process() {
   summary="$(jq -r '.summary' <<<"$hj")"
   phase="$(jq -r '.phase // empty' <<<"$hj")"      # last breadcrumb the agent left
   cut="$(jq -r '.cut_by // empty' <<<"$hj")"        # set if the run was cut off
+  local rv_result rv_detail
+  rv_result="$(jq -r '.revert_check.result // empty' <<<"$hj")"
+  rv_detail="$(jq -r '.revert_check.detail // empty' <<<"$hj")"
   local status; status="$(jq -r '.status // empty' <<<"$hj")"
   if [ "$status" = "needs_input" ]; then
     echo "[needs_input] $branch — agent asked a question; awaiting owner (007 questions ${branch##*/} · 007 answer ${branch##*/})"
@@ -258,6 +284,13 @@ process() {
 > \`.agent/summary.txt\` lead or Conventional commit subject. Retitle this PR as a
 > Conventional-Commit subject before marking it ready."
           fi
+          local _rvn; _rvn="$(revert_check_note "$rv_result" "$rv_detail")"
+          [ -n "$_rvn" ] && _body="$_body
+
+$_rvn"
+          if revert_check_drafts "$rv_result"; then
+            _draft="--draft"; _why="${_why:+$_why; }revert check $rv_result"
+          fi
           if [ -s "$clone/.agent/decisions.md" ]; then
             _body="$_body
 
@@ -312,7 +345,7 @@ $_prov"
                   echo "[pr] updated $branch — still DRAFT ($_why)"
                 else
                   ( cd "$MAIN" && gh pr ready "$branch" >/dev/null 2>&1 )
-                  echo "[pr] updated $branch — review clean, marked ready"
+                  echo "[pr] updated $branch — no reason left to draft, marked ready"
                 fi
                 ;;
               *) echo "[pr] FAILED $branch: $(printf '%s' "$_out" | head -1)";;

@@ -15,6 +15,16 @@
 # stall the handoff. Default 900; raise for a slow full-suite gate.
 : "${SANDBOX_GATE_TIMEOUT=900}"
 
+# Revert check: after a green gate, put the agent's non-test changes back to the
+# dispatch base, run only its changed test files, and require at least one to fail.
+# A test that passes either way doesn't exercise the change; M opens that PR as a
+# draft. Off when empty. %FILES% is replaced by the changed test paths, e.g.
+# "pytest -q %FILES%" / "npx jest %FILES%". SANDBOX_TEST_PATTERN is the regex that
+# marks a path as a test file; empty uses a default covering tests/, test_*, *_test.*,
+# *.test.* and *.spec.*.
+: "${SANDBOX_REVERT_TEST=}"
+: "${SANDBOX_TEST_PATTERN=}"
+
 # Gate semaphore: gates serialize across the fleet (a flock on the shared venv volume)
 # so N heavy test runs can't starve the host — each worker waits up to this many
 # seconds for a slot, then runs anyway. Set to 0 to disable (allow parallel gates on
@@ -82,4 +92,5 @@
 export SANDBOX_SETUP SANDBOX_TEST SANDBOX_GATE_TIMEOUT SANDBOX_MAX_TURNS SANDBOX_AGENT_TIMEOUT \
        SANDBOX_DB_URL SANDBOX_DB_PORT SANDBOX_EGRESS_EXTRA SANDBOX_PR_BASE SANDBOX_SIGN \
        SANDBOX_FINDINGS_CAP SANDBOX_FINDINGS_LABEL SANDBOX_PR_FIX_MAX SANDBOX_PR_WATCH_TIMEOUT \
-       SANDBOX_PR SANDBOX_FINDINGS SANDBOX_PROVENANCE SANDBOX_ANONYMOUS
+       SANDBOX_PR SANDBOX_FINDINGS SANDBOX_PROVENANCE SANDBOX_ANONYMOUS \
+       SANDBOX_REVERT_TEST SANDBOX_TEST_PATTERN

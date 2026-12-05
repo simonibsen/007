@@ -120,6 +120,17 @@ if [ -n "${SANDBOX_TEST:-}" ]; then
 else
   GATE_OK=true
 fi
+# Revert check (#31): on a green gate, prove the agent's new tests can fail without its
+# change. A test that passes either way is green in the gate too. Reported on the
+# handoff; M drafts the PR when it fails. Off unless the project sets SANDBOX_REVERT_TEST.
+REVERT_RESULT=""; REVERT_DETAIL=""
+if [ "$GATE_OK" = true ]; then
+  set_phase revert-check
+  _rcl="$(/usr/local/bin/revert-check.sh /workspace "$(cat /workspace/.agent/base 2>/dev/null)" \
+           "${SANDBOX_REVERT_TEST:-}" "${SANDBOX_TEST_PATTERN:-}" "${SANDBOX_GATE_TIMEOUT:-900}")"
+  REVERT_RESULT="$(printf '%s' "$_rcl" | cut -f1)"; REVERT_DETAIL="$(printf '%s' "$_rcl" | cut -f2-)"
+  echo "007: revert check: ${REVERT_RESULT:-error}${REVERT_DETAIL:+ — $REVERT_DETAIL}" >&2
+fi
 BRANCH="$(git -C /workspace rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
 SUMMARY="$(cat /workspace/.agent/summary.txt 2>/dev/null || true)"
 # The agent leaves a breadcrumb trail in .agent/progress (one "phase: note" line
@@ -132,12 +143,14 @@ PHASE="$(awk 'NF{l=$0; sub(/^[ \t]*\+[0-9]+:[0-9]+[ \t]+/,"",l); split(l,a,":");
 CUT_BY=""; [ "$AGENT_RC" = 124 ] && CUT_BY="agent-timeout"
 STATUS="ready"; [ -n "$CUT_BY" ] && STATUS="salvaged"
 # Write to a temp file then atomically rename, so M never reads a partial marker.
-python3 - "$BRANCH" "$GATE_OK" "$AGENT_RC" "$SUMMARY" "$PHASE" "$CUT_BY" "$STATUS" > /workspace/.agent/handoff.json.tmp <<'PY'
+python3 - "$BRANCH" "$GATE_OK" "$AGENT_RC" "$SUMMARY" "$PHASE" "$CUT_BY" "$STATUS" \
+    "$REVERT_RESULT" "$REVERT_DETAIL" > /workspace/.agent/handoff.json.tmp <<'PY'
 import json,sys
-b,ok,rc,summ,phase,cut,status=sys.argv[1:8]
+b,ok,rc,summ,phase,cut,status,rvr,rvd=sys.argv[1:10]
 d={"status":status,"branch":b,"tests_passed":ok=="true","agent_exit":int(rc),"summary":summ}
 if phase: d["phase"]=phase
 if cut:   d["cut_by"]=cut
+if rvr:   d["revert_check"]={"result":rvr,"detail":rvd}
 print(json.dumps(d))
 PY
 mv -f /workspace/.agent/handoff.json.tmp /workspace/.agent/handoff.json
