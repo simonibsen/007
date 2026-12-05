@@ -61,6 +61,25 @@ read_verdict() {
   else printf 'request-changes'; fi
 }
 
+# Drop a review that doesn't describe the branch's current head (#34). A review belongs
+# to one diff: reusing it after the agent changed the code marks the PR on a verdict
+# that never saw it, and a stale approve fails open. `007 review` records the head it
+# reviewed in .agent/review.head; a review without one can't be shown to match, so it
+# is dropped too. Prints what it did; the caller regenerates the review if it can.
+drop_stale_review() {
+  local clone="$1" branch="$2" seen head
+  [ -s "$clone/.agent/review.md" ] || return 0
+  seen="$(cat "$clone/.agent/review.head" 2>/dev/null | tr -d "[:space:]")"
+  head="$(git -C "$clone" rev-parse -q --verify "${branch}^{commit}" 2>/dev/null)"
+  if [ -n "$seen" ] && [ "$seen" = "$head" ]; then
+    echo "[review] $branch — reusing the review of ${head:0:9}"
+    return 0
+  fi
+  local why="no recorded head"; [ -n "$seen" ] && why="reviewed ${seen:0:9}"
+  echo "[review] $branch — discarding a stale review ($why, head is ${head:0:9})"
+  rm -f "$clone/.agent/review.md" "$clone/.agent/verdict" "$clone/.agent/review.head"
+}
+
 # True when the worktree HEAD is just the base — nothing of the agent's replayed onto
 # it. Force-pushing that state wipes the branch, so it is never shippable, whatever
 # produced it (#25). Separate function so tests/run.sh can exercise it directly.
@@ -151,6 +170,7 @@ process() {
   # Independent review — default ON (SANDBOX_REVIEW=0 hands it back to you to review the
   # PR yourself). Generate it unless the operator already ran `007 review`. Advisory: it
   # rides in the PR body, it does NOT block the ship. Needs host auth; skips cleanly if absent.
+  drop_stale_review "$clone" "$branch"
   if [ "${SANDBOX_REVIEW:-1}" != 0 ] && [ ! -s "$clone/.agent/review.md" ]; then
     if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}${ANTHROPIC_API_KEY:-}" ]; then
       echo "[review] $branch — running independent reviewer"

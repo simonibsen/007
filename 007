@@ -115,7 +115,12 @@ case "${1:-}" in
     # Reset this advisor's output before it runs. For `review`, drop the verdict token
     # too — a stale one outliving its prose would be read as this run's decision (#24).
     mkdir -p "$CLONE/.agent"; rm -f "$CLONE/.agent/$_adv.md"
-    [ "$_adv" = review ] && rm -f "$CLONE/.agent/verdict"
+    # For `review`, also record the head it is about to see: a review describes one
+    # diff, and M refuses to reuse it once the branch has moved on (#34).
+    if [ "$_adv" = review ]; then
+      rm -f "$CLONE/.agent/verdict" "$CLONE/.agent/review.head"
+      git -C "$CLONE" rev-parse HEAD > "$CLONE/.agent/review.head"
+    fi
     _p="$(cat "$HERE/advisors/$_adv.md")"
     [ "$_adv" = brief ] && [ -n "$_ask" ] && _p="$_p
 
@@ -298,6 +303,10 @@ if [ ! -d "$CLONE/.git" ]; then
 fi
 git -C "$CLONE" checkout -B "$BRANCH" >/dev/null 2>&1
 mkdir -p "$CLONE/.agent"; rm -f "$CLONE/.agent/handoff.json" "$CLONE/.agent/handoff.json.done"
+# Any dispatch of the field agent produces a new diff, so a review of the old one no
+# longer applies. `revise` and `pr-fix` already cleared it; a plain re-dispatch didn't,
+# and M reused the stale verdict — failing open when that verdict was approve (#34).
+rm -f "$CLONE/.agent/review.md" "$CLONE/.agent/verdict" "$CLONE/.agent/review.head"
 # Record the dispatch base ONCE: the clone's HEAD before any agent work, so M can
 # replay only the agent's own commits later (see M's do_rebase). Re-dispatch
 # (revise/pr-fix/answer) re-runs this checkout with HEAD already at the agent's
