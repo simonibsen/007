@@ -60,6 +60,19 @@
 : "${SANDBOX_DB_URL=}"
 : "${SANDBOX_DB_PORT=5432}"
 
+# Template database (optional). If creating each worker's test database from scratch
+# dominates the gate, build one initialised template per schema version and have your
+# test setup copy it: CREATE DATABASE <test_db> TEMPLATE <template>. SANDBOX_DB_PREP
+# builds the template, inside the container before the gate, once per key for the
+# whole fleet. SANDBOX_DB_PREP_KEY prints what the template depends on; its hash is
+# exported to both as SANDBOX_DB_TEMPLATE_KEY, so name the template with it (e.g.
+# myapp_tmpl_$SANDBOX_DB_TEMPLATE_KEY) and different schemas never collide. The key
+# exists only in the container: write it as \$SANDBOX_DB_TEMPLATE_KEY in a value below,
+# or this file fails when it is read. Check that your extensions survive a TEMPLATE
+# copy before relying on it.
+: "${SANDBOX_DB_PREP=}"         # e.g. "python -m myapp.db build-template"
+: "${SANDBOX_DB_PREP_KEY=}"     # e.g. "cat sql/schema.sql sql/migrations/*.sql"
+
 # If the DB runs as a container on the same docker host, attach the worker to its
 # network and name the container here, instead of going out through the host gateway
 # and back in. SANDBOX_DB_URL must then use the same host and the container's own
@@ -120,4 +133,4 @@ export SANDBOX_SETUP SANDBOX_TEST SANDBOX_GATE_TIMEOUT SANDBOX_MAX_TURNS SANDBOX
        SANDBOX_PR SANDBOX_FINDINGS SANDBOX_PROVENANCE SANDBOX_ANONYMOUS \
        SANDBOX_REVERT_TEST SANDBOX_TEST_PATTERN SANDBOX_ATTRIBUTION \
        SANDBOX_DOCKER_NETWORK SANDBOX_DB_HOST SANDBOX_MODEL SANDBOX_EFFORT \
-       SANDBOX_AUTH_PROXY SANDBOX_PROXY_BIND
+       SANDBOX_AUTH_PROXY SANDBOX_PROXY_BIND SANDBOX_DB_PREP SANDBOX_DB_PREP_KEY
