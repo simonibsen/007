@@ -15,6 +15,7 @@
 #   007 questions <task> | answer <task> ["text"]   # agent paused on a fork; answer + resume
 #   007 init [dir]                   # scaffold 007.conf into another repo
 #   007 --version                    # the checkout's release tag (see lib/version.sh)
+#   007 ledger [--merged]            # outcome ledger: every run M finished, cost, model
 #
 # Host auth (supply any one): ANTHROPIC_API_KEY (API billing) · CLAUDE_CODE_OAUTH_TOKEN
 # (Max/Pro subscription — from `claude setup-token`) · a persisted ~/.claude login.
@@ -63,6 +64,10 @@ case "${1:-}" in
       [ -n "$ph" ] && [ ! -f "$hf.done" ] && s="$s · $ph"
       printf '  %-20s %s\n' "$(basename "$c")" "$s"; done; exit 0;;
   logs) exec docker logs -f "007-${2:?usage: logs <task>}";;
+  ledger)
+    # Outcome ledger (#5): every handoff M finished with, its timings, cost and model.
+    # --merged also asks GitHub which shipped PRs have merged.
+    exec python3 "$HERE/lib/ledger.py" summary "$SANDBOX_HOME/$REPO_NAME/ledger.jsonl" "${2:-}";;
   stop) docker rm -f "007-${2:?usage: stop <task>}" >/dev/null 2>&1 && echo "stopped $2"; exit 0;;
   questions)
     _sl="${2:?usage: questions <task>}"; _sl="${_sl//[^a-zA-Z0-9_-]/_}"
@@ -335,6 +340,14 @@ rm -f "$CLONE/.agent/review.md" "$CLONE/.agent/verdict" "$CLONE/.agent/review.he
 # Persist the brief so a resume can rebuild context.
 [ -n "$PROMPT" ] && printf '%s' "$PROMPT" > "$CLONE/.agent/brief.md"
 
+# Warn (never block) when this brief closely resembles one that was cut off by a cap
+# before (#5): a re-run of a brief that already timed out will likely time out again
+# unless the brief or the caps change.
+if [ -n "$PROMPT" ] && [ -s "$SANDBOX_HOME/$REPO_NAME/ledger.jsonl" ]; then
+  _sim="$(python3 "$HERE/lib/ledger.py" similar "$SANDBOX_HOME/$REPO_NAME/ledger.jsonl" "$CLONE/.agent/brief.md" 2>/dev/null || true)"
+  [ -n "$_sim" ] && printf '007: this brief resembles earlier runs that hit a cap:\n%s\n' "$_sim" >&2
+fi
+
 # Resume: if the owner answered a prior blocking question, fold the brief + Q&A
 # into the prompt, keep the work-in-progress, and archive the exchange. A bare
 # re-dispatch of an unanswered question is refused (answer it first).
@@ -375,7 +388,7 @@ RUN=(--rm --name "007-${SLUG}" --cap-add=NET_ADMIN --cap-add=NET_RAW
   -e SANDBOX_ALLOW_DOMAINS="${SANDBOX_EGRESS_EXTRA:-}"
   -e SANDBOX_DB_HOST="$DB_HOST" -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}"
   -e DATABASE_URL="$DB_URL" -e ENABLE_DB_TESTS=1 -e OTEL_ENABLED=false
-  -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1)
+  -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 -e SANDBOX_EFFORT="${SANDBOX_EFFORT:-}")
 # Forward whichever host auth is present — never inject an empty secret.
 [ -n "${ANTHROPIC_API_KEY:-}" ]       && RUN+=(-e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY")
 [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && RUN+=(-e CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN")
@@ -386,7 +399,13 @@ if [ -n "${SANDBOX_CMD:-}" ]; then set -- bash -lc "$SANDBOX_CMD"
 else
   # Cap agentic turns so a looping agent can't grind past "done" (surfaced by #214).
   set -- claude --dangerously-skip-permissions --max-turns "${SANDBOX_MAX_TURNS:-80}"
-  [ -n "$PROMPT" ] && set -- "$@" -p "$PROMPT"
+  # Per-task routing (#5): pick a cheaper model or lower effort for mechanical work.
+  [ -n "${SANDBOX_MODEL:-}" ]  && set -- "$@" --model "$SANDBOX_MODEL"
+  [ -n "${SANDBOX_EFFORT:-}" ] && set -- "$@" --effort "$SANDBOX_EFFORT"
+  # Headless runs report cost, turns and models as JSON for the outcome ledger; the
+  # entrypoint prints the result text so the log reads the same. Interactive runs
+  # (no prompt) keep a terminal.
+  if [ -n "$PROMPT" ]; then set -- "$@" -p "$PROMPT" --output-format json; RUN+=(-e SANDBOX_AGENT_JSON=1); fi
 fi
 
 echo "007 '$SLUG' → $CLONE · $BRANCH · DB=${DB_URL:-none}"

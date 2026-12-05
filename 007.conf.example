@@ -43,6 +43,12 @@
 : "${SANDBOX_PR_FIX_MAX=2}"
 : "${SANDBOX_PR_WATCH_TIMEOUT=7200}"
 
+# Per-task model and effort (claude --model / --effort). Empty = claude's default.
+# Set per dispatch to route mechanical work to a cheaper model, e.g.
+#   SANDBOX_MODEL=sonnet 007 rename-x "…". `007 ledger` shows cost and outcome by model.
+: "${SANDBOX_MODEL=}"
+: "${SANDBOX_EFFORT=}"
+
 # Agent bounds (so a looping agent can't grind past "done" and burn tokens): cap
 # agentic turns and wall-clock seconds. On EITHER cap the agent's work-in-progress
 # is auto-committed + gated (salvaged), never lost — shipped if green, skipped if not.
@@ -104,4 +110,4 @@ export SANDBOX_SETUP SANDBOX_TEST SANDBOX_GATE_TIMEOUT SANDBOX_MAX_TURNS SANDBOX
        SANDBOX_FINDINGS_CAP SANDBOX_FINDINGS_LABEL SANDBOX_PR_FIX_MAX SANDBOX_PR_WATCH_TIMEOUT \
        SANDBOX_PR SANDBOX_FINDINGS SANDBOX_PROVENANCE SANDBOX_ANONYMOUS \
        SANDBOX_REVERT_TEST SANDBOX_TEST_PATTERN SANDBOX_ATTRIBUTION \
-       SANDBOX_DOCKER_NETWORK SANDBOX_DB_HOST
+       SANDBOX_DOCKER_NETWORK SANDBOX_DB_HOST SANDBOX_MODEL SANDBOX_EFFORT

@@ -179,7 +179,13 @@ files the issues. You don't need to say this in the brief, though you can:
 ./007 status          # workers + handoff state (working / READY / pushed)
 ./007 logs fix-210    # live agent output
 ./007 stop fix-210    # kill a worker
+./007 ledger          # every finished run: outcome, gate, timings, cost, model
 ```
+M records each handoff it finishes with in an append-only ledger
+(`~/.007/<repo>/ledger.jsonl`). `007 ledger --merged` also asks GitHub which shipped
+PRs merged. Use it to choose a model per task: `SANDBOX_MODEL=sonnet ./007 …` routes a
+mechanical task to a cheaper model. Dispatch warns when a brief closely resembles one
+that was cut off by a cap before.
 
 **Let the agent ask when it is stuck.** When a task depends on a design choice
 you couldn't make in advance, the agent stops and asks instead of guessing. It
