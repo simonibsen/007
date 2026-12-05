@@ -159,9 +159,14 @@ that project's `007.conf`:
 ```
 
 It implies `SANDBOX_PR=0` (push, don't open/edit PRs), `SANDBOX_FINDINGS=0`
-(don't file issues), and an empty `SANDBOX_PROVENANCE` (no attribution
-footer) — one switch so anonymity can't end up half-configured. Any of the
-three set explicitly still wins, if you want one step back on deliberately.
+(don't file issues), an empty `SANDBOX_PROVENANCE` (no attribution footer) and
+`SANDBOX_ATTRIBUTION=0` (no mention of 007 in PR or issue text) — one switch so
+anonymity can't end up half-configured. Any of them set explicitly still wins,
+if you want one step back on deliberately.
+
+A repo that is published under the operator's own identity but shouldn't
+advertise 007 (a work or client repo) needs only `SANDBOX_ATTRIBUTION=0`: PRs
+and issues are still opened, without the footer or 007's name.
 
 The workflow otherwise runs unchanged: sandboxed agent, gate, re-sign, push.
 It stops at the signed push, and the operator opens the PR themselves under

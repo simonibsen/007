@@ -103,6 +103,80 @@ revert_check_note() {
   esac
 }
 
+# Whether 007 names itself in what it publishes (#20). On by default; a work or client
+# repo may not want a personal tool advertised on every PR and issue. SANDBOX_ANONYMOUS=1
+# implies it off. The inline default matters: a project's own 007.conf replaces
+# 007.conf.example rather than layering on it, so it never sees the example's values.
+attributed() { [ "${SANDBOX_ATTRIBUTION:-1}" != 0 ]; }
+
+findings_fallback_body() {
+  if attributed; then printf 'Reported by a 007 field agent.'; else printf 'Reported automatically; no description was provided.'; fi
+}
+
+# Compose the PR from the handoff: sets PR_TITLE, PR_BODY, PR_DRAFT ("--draft" or
+# empty) and PR_WHY (the draft reasons, for the operator's terminal). Takes the title
+# pr_title produced, which may be empty. Pure apart from reading the clone's .agent
+# files, so tests/ can exercise it without gh.
+#
+# Operator instructions (`007 revise <task>`) go to the terminal via PR_WHY, never into
+# the body: only the operator can run them, and the body is read by every reviewer.
+pr_compose() {
+  local clone="$1" branch="$2" summary="$3" title="$4" rv_result="$5" rv_detail="$6" n prov
+  PR_TITLE="$title"; PR_DRAFT=""; PR_WHY=""
+  if [ -n "$summary" ]; then PR_BODY="$summary"
+  elif attributed; then PR_BODY="Automated by a 007 field agent."
+  else PR_BODY=""; fi
+  if [ -z "$PR_TITLE" ]; then
+    PR_TITLE="[needs title] $branch"; PR_DRAFT="--draft"; PR_WHY="needs a Conventional title"
+    PR_BODY="${PR_BODY:+$PR_BODY
+
+}> **No Conventional title — opened as a draft.** No Conventional-Commit subject was
+> available from this change's summary or commits. Retitle this PR before marking it ready."
+  fi
+  n="$(revert_check_note "$rv_result" "$rv_detail")"
+  [ -n "$n" ] && PR_BODY="${PR_BODY:+$PR_BODY
+
+}$n"
+  if revert_check_drafts "$rv_result"; then
+    PR_DRAFT="--draft"; PR_WHY="${PR_WHY:+$PR_WHY; }revert check $rv_result"
+  fi
+  if [ -s "$clone/.agent/decisions.md" ]; then
+    PR_BODY="${PR_BODY:+$PR_BODY
+
+}## Design calls (please confirm)
+$(cat "$clone/.agent/decisions.md")"
+  fi
+  if [ -s "$clone/.agent/review.md" ]; then   # M-run by default, or operator-run
+    PR_BODY="${PR_BODY:+$PR_BODY
+
+}## Independent review$(attributed && printf ' (007)')
+$(cat "$clone/.agent/review.md")"
+    # Anything that isn't an explicit approve opens the PR as a DRAFT (advisory: it still
+    # ships, still yours to decide). read_verdict fails closed, so an unparseable review
+    # drafts rather than silently passing as approved (#24).
+    if [ "$(read_verdict "$clone")" != "approve" ]; then
+      PR_DRAFT="--draft"
+      PR_WHY="${PR_WHY:+$PR_WHY; }reviewer requested changes — 007 revise ${branch##*/}"
+      PR_BODY="$PR_BODY
+
+> **The reviewer requested changes — opened as a draft.** Mark this PR ready if you
+> disagree; the review is advisory, not a gate."
+    fi
+  fi
+  # The footer embeds a personal GitHub URL; SANDBOX_PROVENANCE="" or attribution off
+  # omits it, and an explicitly set SANDBOX_PROVENANCE always wins.
+  if attributed; then
+    prov="${SANDBOX_PROVENANCE-<sub>Produced by a [007](https://github.com/simonibsen/007) field agent.</sub>}"
+  else
+    prov="${SANDBOX_PROVENANCE-}"
+  fi
+  [ -n "$prov" ] && PR_BODY="${PR_BODY:+$PR_BODY
+
+}---
+$prov"
+  return 0
+}
+
 # True when the worktree HEAD is just the base — nothing of the agent's replayed onto
 # it. Force-pushing that state wipes the branch, so it is never shippable, whatever
 # produced it (#25). Separate function so tests/run.sh can exercise it directly.
@@ -156,9 +230,9 @@ file_findings() {
     title="$(jq -r '.title // empty' <<<"$line" 2>/dev/null)"; [ -z "$title" ] && continue
     body="$(jq -r '.body // empty' <<<"$line" 2>/dev/null)"
     if [ -n "$lbl" ]; then
-      out="$( (cd "$MAIN" && gh issue create --title "$title" --body "${body:-Reported by a 007 field agent.}" --label "$lbl") 2>&1)"; rc=$?
+      out="$( (cd "$MAIN" && gh issue create --title "$title" --body "${body:-$(findings_fallback_body)}" --label "$lbl") 2>&1)"; rc=$?
     else
-      out="$( (cd "$MAIN" && gh issue create --title "$title" --body "${body:-Reported by a 007 field agent.}") 2>&1)"; rc=$?
+      out="$( (cd "$MAIN" && gh issue create --title "$title" --body "${body:-$(findings_fallback_body)}") 2>&1)"; rc=$?
     fi
     if [ "$rc" = 0 ]; then echo "[findings] filed: $out"; n=$((n+1))
     else echo "[findings] FAILED: $title — $(head -1 <<<"$out")"; fi
@@ -264,68 +338,16 @@ process() {
         else
           # gh infers the repo from the working dir's origin; `gh -R <path>` is wrong
           # (that flag wants OWNER/REPO). cd into the repo and surface the real result.
-          local _title _out _body _prov _why="" _cur
+          local _title _out _body _why _draft _cur
           # Title: a Conventional subject from the agent's summary or its own commits.
           # With none, draft under a title that says so, rather than invent one (#37).
           # On a re-ship, an existing PR title a human already made Conventional counts.
           _cur="$(cd "$MAIN" && gh pr view "$branch" --json title -q .title 2>/dev/null)"
           _title="$(pr_title "$summary" "$wt" "$baseref")"
           [ -z "$_title" ] && is_conventional "$_cur" && _title="$_cur"
-          # Body: the agent's summary (high-level lead first), its flagged design calls,
-          # and a provenance footer tracing the change back to 007.
-          _body="${summary:-Automated by a 007 field agent.}"
-          _draft=""
-          if [ -z "$_title" ]; then
-            echo "[defect] $branch — agent left no Conventional summary or commit subject; drafting for a title"
-            _title="[needs title] $branch"; _draft="--draft"; _why="needs a Conventional title"
-            _body="$_body
-
-> **No Conventional title — opened as a draft.** The field agent left no usable
-> \`.agent/summary.txt\` lead or Conventional commit subject. Retitle this PR as a
-> Conventional-Commit subject before marking it ready."
-          fi
-          local _rvn; _rvn="$(revert_check_note "$rv_result" "$rv_detail")"
-          [ -n "$_rvn" ] && _body="$_body
-
-$_rvn"
-          if revert_check_drafts "$rv_result"; then
-            _draft="--draft"; _why="${_why:+$_why; }revert check $rv_result"
-          fi
-          if [ -s "$clone/.agent/decisions.md" ]; then
-            _body="$_body
-
-## Design calls (please confirm)
-$(cat "$clone/.agent/decisions.md")"
-          fi
-          if [ -s "$clone/.agent/review.md" ]; then   # 007 review output (M-run by default, or operator-run)
-            _body="$_body
-
-## Independent review (007)
-$(cat "$clone/.agent/review.md")"
-            # Anything that isn't an explicit approve opens the PR as a DRAFT (advisory —
-            # it still ships, still yours to decide) with instructions for acting on it.
-            # read_verdict fails closed, so an unparseable review drafts rather than
-            # silently passing as approved (#24).
-            if [ "$(read_verdict "$clone")" != "approve" ]; then
-              _draft="--draft"
-              _why="${_why:+$_why; }reviewer requested changes — 007 revise ${branch##*/}"
-              _body="$_body
-
-> **The reviewer requested changes — opened as a draft.** To act on it, run
-> \`007 revise ${branch##*/}\`: one pass — the field agent resumes from its work, addresses
-> the review, and re-gates, then M re-ships and re-reviews. Or mark this PR ready if you
-> disagree — the review is advisory, not a gate."
-            fi
-          fi
-          # Default attribution embeds a personal GitHub URL. SANDBOX_PROVENANCE=""
-          # omits the footer for repos published under a separate identity.
-          _prov="${SANDBOX_PROVENANCE-<sub>Produced by a [007](https://github.com/simonibsen/007) field agent.</sub>}"
-          if [ -n "$_prov" ]; then
-            _body="$_body
-
----
-$_prov"
-          fi
+          [ -z "$_title" ] && echo "[defect] $branch — agent left no Conventional summary or commit subject; drafting for a title"
+          pr_compose "$clone" "$branch" "$summary" "$_title" "$rv_result" "$rv_detail"
+          _title="$PR_TITLE"; _body="$PR_BODY"; _draft="$PR_DRAFT"; _why="$PR_WHY"
           if _out="$(cd "$MAIN" && gh pr create $_draft --head "$branch" --base "$BASE" \
                        --title "$_title" --body "$_body" 2>&1)"; then
             _d=""; [ -n "$_draft" ] && _d=" (DRAFT — $_why)"
@@ -368,12 +390,13 @@ main() {
   # SANDBOX_ANONYMOUS=1 is the single switch for "this repo is published under an
   # identity that is not my GitHub account." Commit signing/authoring already follow
   # the repo's own git config; what leaks is the gh-authenticated account (PRs,
-  # issues) and the attribution footer's personal URL. One flag turns off all three
+  # issues) and 007's attribution (the footer's personal URL and its name in PR and
+  # issue text). One flag turns all of them off
   # so anonymity can't be half-configured. Individually-set values still win, so you
   # can opt back into a specific step deliberately.
   if [ "${SANDBOX_ANONYMOUS:-0}" = 1 ]; then
-    : "${SANDBOX_PR=0}"; : "${SANDBOX_FINDINGS=0}"; : "${SANDBOX_PROVENANCE=}"
-    export SANDBOX_PR SANDBOX_FINDINGS SANDBOX_PROVENANCE
+    : "${SANDBOX_PR=0}"; : "${SANDBOX_FINDINGS=0}"; : "${SANDBOX_PROVENANCE=}"; : "${SANDBOX_ATTRIBUTION=0}"
+    export SANDBOX_PR SANDBOX_FINDINGS SANDBOX_PROVENANCE SANDBOX_ATTRIBUTION
   fi
   SANDBOX_HOME="${SANDBOX_HOME:-$HOME/.007}"; BASE="${SANDBOX_PR_BASE:-main}"
   if [ "$ONCE" = 1 ]; then scan; else echo "M watching $SANDBOX_HOME/$REPO_NAME (base=$BASE)"; while true; do scan; sleep 10; done; fi
