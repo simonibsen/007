@@ -23,7 +23,7 @@ date +%s > /workspace/.agent/started
 # Pass allowlist as ARGS (sudo strips env). Fail-CLOSED: if the firewall can't be
 # applied, refuse to run the agent rather than run it with open egress.
 if ! sudo /usr/local/bin/init-firewall.sh \
-      "${SANDBOX_DB_HOST:-}" "${SANDBOX_DB_PORT:-}" "${SANDBOX_ALLOW_DOMAINS:-}" >&2; then
+      "${SANDBOX_DB_HOST:-}" "${SANDBOX_DB_PORT:-}" "${SANDBOX_ALLOW_DOMAINS:-}" "${SANDBOX_PROXY:-}" >&2; then
   echo "FATAL: egress firewall failed to apply — refusing to run (need --cap-add NET_ADMIN,NET_RAW)" >&2
   exit 1
 fi

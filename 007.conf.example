@@ -67,6 +67,15 @@
 : "${SANDBOX_DOCKER_NETWORK=}"   # e.g. gefion_default (see `docker network ls`)
 : "${SANDBOX_DB_HOST=}"          # e.g. timescaledb; empty = host.docker.internal
 
+# Host-side auth proxy: 1 = the agent never holds your API key or OAuth token. A
+# proxy on the host keeps it and the container gets a per-dispatch stand-in that only
+# the proxy accepts; the proxy exits with the container. SANDBOX_PROXY_BIND is where it
+# listens: 127.0.0.1 suits colima and Docker Desktop on a Mac, where
+# host.docker.internal reaches the host's loopback; on native Linux docker use the
+# docker bridge address (e.g. 172.17.0.1).
+: "${SANDBOX_AUTH_PROXY=0}"
+: "${SANDBOX_PROXY_BIND=127.0.0.1}"
+
 # Extra egress domains the worker may reach. api.anthropic.com + the DB host are
 # ALWAYS allowed. Add package registries etc. here. Each entry widens the exfil
 # surface — keep it minimal. Public repo: leave github OUT (supervisor brokers it).
@@ -110,4 +119,5 @@ export SANDBOX_SETUP SANDBOX_TEST SANDBOX_GATE_TIMEOUT SANDBOX_MAX_TURNS SANDBOX
        SANDBOX_FINDINGS_CAP SANDBOX_FINDINGS_LABEL SANDBOX_PR_FIX_MAX SANDBOX_PR_WATCH_TIMEOUT \
        SANDBOX_PR SANDBOX_FINDINGS SANDBOX_PROVENANCE SANDBOX_ANONYMOUS \
        SANDBOX_REVERT_TEST SANDBOX_TEST_PATTERN SANDBOX_ATTRIBUTION \
-       SANDBOX_DOCKER_NETWORK SANDBOX_DB_HOST SANDBOX_MODEL SANDBOX_EFFORT
+       SANDBOX_DOCKER_NETWORK SANDBOX_DB_HOST SANDBOX_MODEL SANDBOX_EFFORT \
+       SANDBOX_AUTH_PROXY SANDBOX_PROXY_BIND
