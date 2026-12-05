@@ -33,14 +33,23 @@ VENV_VOL="007-venv-${REPO_NAME}"
 
 case "${1:-}" in
   status)
-    echo "== field agents =="; docker ps --filter "name=007-" --format 'table {{.Names}}\t{{.Status}}' 2>/dev/null
+    . "$HERE/lib/status.sh"
+    # Beside each container, the lifecycle phase its entrypoint recorded (#32): an agent
+    # working, the gate running, and a stuck run otherwise look identical by uptime.
+    echo "== field agents =="; printf '%-20s %-22s %s\n' NAMES STATUS PHASE
+    docker ps --filter "name=007-" --format '{{.Names}}\t{{.Status}}' 2>/dev/null \
+      | while IFS="$(printf '\t')" read -r _n _s; do
+          printf '%-20s %-22s %s\n' "$_n" "$_s" "$(lifecycle_label "$SANDBOX_HOME/$REPO_NAME/${_n#007-}")"
+        done || true
     echo "== handoffs ($SANDBOX_HOME/$REPO_NAME) =="
     for c in "$SANDBOX_HOME/$REPO_NAME"/*; do [ -d "$c" ] || continue
       hf="$c/.agent/handoff.json"; s="working"
       [ -f "$hf" ] && { s="READY"; grep -q needs_input "$hf" 2>/dev/null && s="needs_input (007 answer $(basename "$c"))"; }
       [ -f "$hf.done" ] && s="pushed"
       # surface the agent's last progress phase (breadcrumb) while it's live/salvaged
-      ph="$(awk -F: 'NF{p=$1} END{gsub(/^[ \t]+|[ \t]+$/,"",p); print p}' "$c/.agent/progress" 2>/dev/null)"
+      # `|| true`: under set -e, awk failing on a clone with no progress file used to end
+      # the whole listing at that clone.
+      ph="$(awk -F: 'NF{p=$1} END{gsub(/^[ \t]+|[ \t]+$/,"",p); print p}' "$c/.agent/progress" 2>/dev/null || true)"
       [ -n "$ph" ] && [ ! -f "$hf.done" ] && s="$s · $ph"
       printf '  %-20s %s\n' "$(basename "$c")" "$s"; done; exit 0;;
   logs) exec docker logs -f "007-${2:?usage: logs <task>}";;
