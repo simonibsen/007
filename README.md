@@ -187,6 +187,19 @@ PRs merged. Use it to choose a model per task: `SANDBOX_MODEL=sonnet ./007 …` 
 mechanical task to a cheaper model. Dispatch warns when a brief closely resembles one
 that was cut off by a cap before.
 
+**Have several agents compete on one brief.** For a task with a wide design space,
+where one agent's first guess is likely to be wrong, dispatch several candidates and
+ship the best:
+```bash
+./007 --n 3 fix-210 "Fix #210 …"   # three detached candidates: fix-210-c1 … -c3
+./007 judge fix-210                # once all have handed off: a read-only judge picks one
+./007 judge fix-210 --pick fix-210-c2   # or choose yourself
+./M --once                         # ships the chosen candidate, discards the rest
+```
+M holds every candidate until one is chosen. Only candidates whose gate passed are
+eligible, and the judge's reasoning goes into the PR. It costs about as much as that
+many separate runs.
+
 **Let the agent ask when it is stuck.** When a task depends on a design choice
 you couldn't make in advance, the agent stops and asks instead of guessing. It
 writes the question and pauses (`needs_input`). When you answer, it resumes from

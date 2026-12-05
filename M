@@ -204,6 +204,13 @@ pr_compose() {
       PR_LABELS="$(policy_labels "$policy")"
     fi
   fi
+  # Compete mode (#6): say how this candidate was chosen, with the judge's reasoning.
+  if [ -s "$clone/.agent/chosen" ]; then
+    PR_BODY="${PR_BODY:+$PR_BODY
+
+}## Chosen from competing candidates
+$(cat "$clone/.agent/chosen")$( [ -s "$clone/.agent/judge.md" ] && printf '\n\n%s' "$(cat "$clone/.agent/judge.md")")"
+  fi
   if [ -s "$clone/.agent/decisions.md" ]; then
     PR_BODY="${PR_BODY:+$PR_BODY
 
@@ -341,6 +348,19 @@ process() {
   if [ "$status" = "needs_input" ]; then
     echo "[needs_input] $branch — agent asked a question; awaiting owner (007 questions ${branch##*/} · 007 answer ${branch##*/})"
     return          # leave the marker in place — not shippable until answered + resumed
+  fi
+  # Compete candidates (#6) wait for `007 judge` to choose; the rest of the group is
+  # discarded, not shipped. Held before filing findings, so K candidates don't file the
+  # same bug K times.
+  if [ -s "$clone/.agent/compete" ] && [ ! -e "$clone/.agent/chosen" ]; then
+    if [ -e "$clone/.agent/discarded" ]; then
+      echo "[discard] $branch — not chosen in compete group '$(cat "$clone/.agent/compete")'"
+      ledger_append "$clone" "$hj" discarded; mv "$hf" "$hf.discarded"
+    elif [ ! -e "$clone/.agent/hold-logged" ]; then
+      echo "[hold] $branch — compete candidate; waiting for: 007 judge $(cat "$clone/.agent/compete")"
+      touch "$clone/.agent/hold-logged"
+    fi
+    return
   fi
   file_findings "$clone"          # file the agent's bug reports on origin, gate or not
   if [ "$passed" != "true" ]; then
