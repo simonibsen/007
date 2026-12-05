@@ -74,8 +74,10 @@ fi
 # this backstops a forgotten or failed commit.)
 if [ -n "$(git -C /workspace status --porcelain)" ]; then
   git -C /workspace add -A
-  _msg="$(head -c 100 /workspace/.agent/summary.txt 2>/dev/null)"
-  git -C /workspace commit -q -m "${_msg:-automated change by 007 field agent}" || true
+  # Subject is the summary's lead line only. With no summary, use a subject that is
+  # deliberately NOT Conventional, so M can never mistake it for a PR title (#37).
+  _msg="$(head -1 /workspace/.agent/summary.txt 2>/dev/null | cut -c1-100)"
+  git -C /workspace commit -q -m "${_msg:-WIP: uncommitted 007 field-agent changes (no summary)}" || true
 fi
 
 # 4) gate + handoff marker (consumed by the host supervisor)

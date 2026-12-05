@@ -69,6 +69,28 @@ head_is_base() {
   [ "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" = "$(git -C "$wt" rev-parse "$baseref" 2>/dev/null)" ]
 }
 
+# True when $1 is a Conventional-Commit subject. Downstream repos cut releases and
+# gate PR titles on this, so a subject that doesn't match must never be used as one.
+is_conventional() {
+  printf '%s' "$1" | grep -qE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]+\))?!?: .+'
+}
+
+# The PR title, or nothing when no Conventional subject is available (#37). Tries the
+# agent's summary lead, then the agent's own commit subjects (newest first). Never
+# invents one: the container's safety-net commit and the bare branch name used to
+# stand in, and a PR merged under "automated change by 007 field agent" cut no release
+# downstream. An empty result tells the caller to draft the PR for a human to retitle.
+pr_title() {
+  local summary="$1" wt="$2" baseref="$3" t
+  t="$(printf '%s' "$summary" | head -1 | cut -c1-72)"
+  if is_conventional "$t"; then printf '%s' "$t"; return 0; fi
+  while IFS= read -r t; do
+    t="$(printf '%s' "$t" | cut -c1-72)"
+    if is_conventional "$t"; then printf '%s' "$t"; return 0; fi
+  done < <(git -C "$wt" log --format='%s' "${baseref}..HEAD" 2>/dev/null)
+  return 0
+}
+
 # File bugs the agent flagged (its out-of-scope discoveries) as issues on the
 # PROJECT repo — the same GitHub access M uses for PRs. The agent can't file them
 # itself (no creds, no github egress); it writes data to .agent/findings.jsonl
@@ -196,22 +218,32 @@ process() {
         else
           # gh infers the repo from the working dir's origin; `gh -R <path>` is wrong
           # (that flag wants OWNER/REPO). cd into the repo and surface the real result.
-          local _title _out _body _prov
-          # Descriptive title: prefer the agent's summary lead (a Conventional-Commit
-          # subject) over the throwaway salvage-commit message.
-          _title="$(printf '%s' "$summary" | head -1 | cut -c1-72)"
-          [ -z "$_title" ] && _title="$(git -C "$wt" log -1 --format='%s' 2>/dev/null | cut -c1-72)"
-          [ -z "$_title" ] && _title="$branch"
+          local _title _out _body _prov _why="" _cur
+          # Title: a Conventional subject from the agent's summary or its own commits.
+          # With none, draft under a title that says so, rather than invent one (#37).
+          # On a re-ship, an existing PR title a human already made Conventional counts.
+          _cur="$(cd "$MAIN" && gh pr view "$branch" --json title -q .title 2>/dev/null)"
+          _title="$(pr_title "$summary" "$wt" "$baseref")"
+          [ -z "$_title" ] && is_conventional "$_cur" && _title="$_cur"
           # Body: the agent's summary (high-level lead first), its flagged design calls,
           # and a provenance footer tracing the change back to 007.
           _body="${summary:-Automated by a 007 field agent.}"
+          _draft=""
+          if [ -z "$_title" ]; then
+            echo "[defect] $branch — agent left no Conventional summary or commit subject; drafting for a title"
+            _title="[needs title] $branch"; _draft="--draft"; _why="needs a Conventional title"
+            _body="$_body
+
+> **No Conventional title — opened as a draft.** The field agent left no usable
+> \`.agent/summary.txt\` lead or Conventional commit subject. Retitle this PR as a
+> Conventional-Commit subject before marking it ready."
+          fi
           if [ -s "$clone/.agent/decisions.md" ]; then
             _body="$_body
 
 ## Design calls (please confirm)
 $(cat "$clone/.agent/decisions.md")"
           fi
-          _draft=""
           if [ -s "$clone/.agent/review.md" ]; then   # 007 review output (M-run by default, or operator-run)
             _body="$_body
 
@@ -223,6 +255,7 @@ $(cat "$clone/.agent/review.md")"
             # silently passing as approved (#24).
             if [ "$(read_verdict "$clone")" != "approve" ]; then
               _draft="--draft"
+              _why="${_why:+$_why; }reviewer requested changes — 007 revise ${branch##*/}"
               _body="$_body
 
 > **The reviewer requested changes — opened as a draft.** To act on it, run
@@ -242,16 +275,21 @@ $_prov"
           fi
           if _out="$(cd "$MAIN" && gh pr create $_draft --head "$branch" --base "$BASE" \
                        --title "$_title" --body "$_body" 2>&1)"; then
-            _d=""; [ -n "$_draft" ] && _d=" (DRAFT — reviewer requested changes; run: 007 revise ${branch##*/})"
+            _d=""; [ -n "$_draft" ] && _d=" (DRAFT — $_why)"
             echo "[pr] opened $branch -> $_out$_d"
           else
             case "$_out" in
               *"already exists"*)
                 # Re-ship (e.g. after `007 revise`): refresh the PR body + draft status to the new
-                # review. Mark it ready once the reviewer stops asking for changes.
+                # review. Mark it ready only once neither draft reason applies. Retitle only when
+                # we now have a Conventional title and the PR's isn't one, so a human's manual
+                # retitle is never clobbered.
                 ( cd "$MAIN" && gh pr edit "$branch" --body "$_body" >/dev/null 2>&1 )
+                if is_conventional "$_title" && ! is_conventional "$_cur"; then
+                  ( cd "$MAIN" && gh pr edit "$branch" --title "$_title" >/dev/null 2>&1 )
+                fi
                 if [ -n "$_draft" ]; then
-                  echo "[pr] updated $branch — still DRAFT (reviewer requests changes; 007 revise ${branch##*/})"
+                  echo "[pr] updated $branch — still DRAFT ($_why)"
                 else
                   ( cd "$MAIN" && gh pr ready "$branch" >/dev/null 2>&1 )
                   echo "[pr] updated $branch — review clean, marked ready"

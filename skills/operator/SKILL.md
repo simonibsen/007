@@ -32,7 +32,8 @@ Paths below assume the 007 checkout is at `~/src/007` — adjust if yours differ
 5. **Ship:** `~/src/007/M --once` (one sweep) or `~/src/007/M` (daemon). It
    re-checks (smoke + drift), signs + authors with your key, pushes, opens the PR
    (titled from the agent's summary, with a small provenance link back to 007), and
-   files `.agent/findings.jsonl` as issues.
+   files `.agent/findings.jsonl` as issues. With no Conventional title from the
+   agent's summary or commits, the PR opens as a `[needs title]` draft — retitle it.
 
 Operate: `007 status` · `007 logs <task>` · `007 stop <task>`.
 

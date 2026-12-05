@@ -40,6 +40,8 @@ in addition to the project's own `CLAUDE.md`.
    the PR **title + description**. Line 1: a Conventional-Commit subject (e.g. `fix(cli):
    stop re-deriving the OTEL flag`). Then a blank line and a short **high-level** paragraph
    — what changed and *why* — so a reviewer gets the point before opening the diff.
+   Line 1 must be Conventional: if it isn't (or there is no summary) and none of your
+   commit subjects is either, the PR opens as a draft that a human has to retitle.
 
 ## Leave a breadcrumb — `.agent/progress`
 
