@@ -128,6 +128,12 @@ The agent can't push or sign because it doesn't have the means to:
 - it runs as your UID, not root. The most it can damage is a throwaway clone and
   the development database.
 
+By default the agent does hold one secret: the Anthropic credential it needs to call
+the model. Set `SANDBOX_AUTH_PROXY=1` and it doesn't. A proxy on the host keeps the real
+API key or OAuth token, the container gets a random stand-in that only that proxy
+accepts, and the firewall allows the proxy and no Anthropic host directly. The proxy
+exits when the container does, so a leaked stand-in stops working with it.
+
 The deny rules in `worker/settings.json` are a second layer only.
 
 ## Quickstart
@@ -347,7 +353,7 @@ run also confirmed the following:
 Filing agent findings as issues is implemented and unit-tested but hadn't yet
 been exercised by a live agent at that point.
 
-**Hardening still to do:** route authentication through a proxy on the host so
-the agent never holds the raw token; it is currently passed into the container
-environment. Further work (budget tracking, in-progress reporting, streaming
-logs, per-task model and effort) is in `ROADMAP.md`.
+**Hardening still to do:** the host-side auth proxy (`SANDBOX_AUTH_PROXY=1`) is
+opt-in. It has run on colima on a Mac; making it the default needs it proven on
+other docker setups, where the address it listens on differs. Further work
+(streaming logs, budget limits) is in `ROADMAP.md`.

@@ -51,6 +51,37 @@ DB_HOST="${SANDBOX_DB_HOST:-host.docker.internal}"
 NET_ARGS=(--add-host=host.docker.internal:host-gateway)
 [ -n "${SANDBOX_DOCKER_NETWORK:-}" ] && NET_ARGS+=(--network "$SANDBOX_DOCKER_NETWORK")
 
+# Auth for a container named 007-<slug>: sets AUTH_ARGS (docker -e flags). By default
+# the real credential is passed in, as before. With SANDBOX_AUTH_PROXY=1 (#8) it never
+# enters the container: a host-side proxy (worker/auth-proxy.py) holds it, the
+# container gets a random stand-in token and the proxy's address, and the firewall
+# allows the proxy instead of api.anthropic.com. The proxy exits with the container.
+auth_args() {
+  local slug="$1" d pf tok real stand
+  AUTH_ARGS=()
+  if [ "${SANDBOX_AUTH_PROXY:-0}" != 1 ]; then
+    [ -n "${ANTHROPIC_API_KEY:-}" ]       && AUTH_ARGS+=(-e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY")
+    [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && AUTH_ARGS+=(-e CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN")
+    return 0
+  fi
+  if [ -n "${ANTHROPIC_API_KEY:-}" ]; then real="PROXY_REAL_API_KEY=$ANTHROPIC_API_KEY"; stand=ANTHROPIC_API_KEY
+  elif [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then real="PROXY_REAL_OAUTH=$CLAUDE_CODE_OAUTH_TOKEN"; stand=CLAUDE_CODE_OAUTH_TOKEN
+  else echo "SANDBOX_AUTH_PROXY=1 needs ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN set for 007" >&2; exit 1
+  fi
+  d="$SANDBOX_HOME/$REPO_NAME/.proxy"; mkdir -p "$d"; chmod 700 "$d"
+  pf="$d/$slug.port"; rm -f "$pf"
+  tok="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+  # The real credential reaches the proxy through its environment only (argv is
+  # visible in ps), and is removed from the environment the proxy passes on.
+  env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN "$real" PROXY_TOKEN="$tok" \
+    PROXY_BIND="${SANDBOX_PROXY_BIND:-127.0.0.1}" PROXY_PORT_FILE="$pf" PROXY_CONTAINER="007-$slug" \
+    nohup python3 "$HERE/worker/auth-proxy.py" >> "$d/$slug.log" 2>&1 < /dev/null &
+  for _ in $(seq 1 50); do [ -s "$pf" ] && break; sleep 0.1; done
+  [ -s "$pf" ] || { echo "007: auth proxy did not start — see $d/$slug.log" >&2; exit 1; }
+  AUTH_ARGS=(-e "$stand=$tok" -e ANTHROPIC_BASE_URL="http://host.docker.internal:$(cat "$pf")"
+             -e SANDBOX_PROXY="host.docker.internal:$(cat "$pf")")
+}
+
 # Run a read-only advisor agent (brief, review, judge) over <clone>: contained and
 # firewalled like a field agent, but it produces a document, not a diff, so
 # SANDBOX_ADVISOR tells the entrypoint to skip the commit, gate and handoff.
@@ -66,8 +97,7 @@ run_advisor() {
     -e SANDBOX_DB_HOST="$DB_HOST" -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}"
     -e SANDBOX_AGENT_TIMEOUT="${SANDBOX_AGENT_TIMEOUT:-}"
     -e OTEL_ENABLED=false -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1)
-  [ -n "${ANTHROPIC_API_KEY:-}" ]       && adv+=(-e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY")
-  [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && adv+=(-e CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN")
+  auth_args "$slug"; adv+=("${AUTH_ARGS[@]}")
   if [ -t 1 ]; then adv+=(-it); else adv+=(-i); fi
   echo "007 '$slug' → advising ($mode) · $clone"
   docker run "${adv[@]}" "$IMAGE" \
@@ -494,9 +524,9 @@ RUN=(--rm --name "007-${SLUG}" --cap-add=NET_ADMIN --cap-add=NET_RAW
   -e SANDBOX_DB_HOST="$DB_HOST" -e SANDBOX_DB_PORT="${SANDBOX_DB_PORT:-5432}"
   -e DATABASE_URL="$DB_URL" -e ENABLE_DB_TESTS=1 -e OTEL_ENABLED=false
   -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 -e SANDBOX_EFFORT="${SANDBOX_EFFORT:-}")
-# Forward whichever host auth is present — never inject an empty secret.
-[ -n "${ANTHROPIC_API_KEY:-}" ]       && RUN+=(-e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY")
-[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && RUN+=(-e CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN")
+# Host auth: the real credential, or with SANDBOX_AUTH_PROXY=1 a stand-in for the
+# host-side proxy. Never an empty secret.
+auth_args "$SLUG"; RUN+=("${AUTH_ARGS[@]}")
 if [ "$DETACH" = 1 ]; then RUN+=(-d); elif [ -t 1 ]; then RUN+=(-it); else RUN+=(-i); fi
 
 # CMD: SANDBOX_CMD overrides the agent (for validation); else Claude Code.
