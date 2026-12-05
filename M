@@ -123,6 +123,47 @@ provenance_version() {
   case "$v" in v[0-9]*) printf ' %s' "$v" ;; esac
 }
 
+# Readers for lib/policy.py's output (#7): {"matches":[...]} or {"error":"..."}. An
+# error, or output that isn't JSON, fails closed: the change is treated as needing the
+# owner's approval, because "the policy couldn't be checked" must never read as "the
+# policy passed".
+policy_note() {
+  local j="$1" e
+  if ! e="$(jq -r '.error // empty' <<<"$j" 2>/dev/null)"; then e="unreadable checker output"; fi
+  if [ -n "$e" ]; then
+    printf '%s' "> **Project policy could not be applied — opened as a draft for owner approval.**
+> $e"
+    return 0
+  fi
+  jq -e '.matches | length > 0' <<<"$j" >/dev/null 2>&1 || return 0
+  printf '%s\n' "> **Project policy: owner approval needed — opened as a draft.**"
+  jq -r '.matches[] | "> - **\(.id)**: \(.message) (`\(.evidence)`)"' <<<"$j"
+}
+policy_why() {
+  local ids
+  ids="$(jq -r '[.matches[]?.id] | join(", ")' <<<"$1" 2>/dev/null)"
+  if [ -n "$ids" ]; then printf 'policy: %s' "$ids"; else printf 'policy could not be applied'; fi
+}
+policy_labels() {
+  local l
+  l="$(jq -r '[.matches[]?.on_match] | unique | join(",")' <<<"$1" 2>/dev/null)"
+  printf '%s' "${l:-needs-owner-approval}"
+}
+
+# Add each label to the PR, creating a missing one; best-effort, since the draft is
+# what keeps the PR from merging and a label is only the visible marker.
+pr_add_labels() {
+  local branch="$1" labels="$2" l
+  [ -n "$labels" ] || return 0
+  for l in ${labels//,/ }; do
+    ( cd "$MAIN" && gh pr edit "$branch" --add-label "$l" >/dev/null 2>&1 ) && continue
+    ( cd "$MAIN" && gh label create "$l" --color B60205 \
+        --description "007: needs the owner's approval before merge" >/dev/null 2>&1 \
+      && gh pr edit "$branch" --add-label "$l" >/dev/null 2>&1 ) \
+      || echo "[pr] could not label $branch '$l' (it is still a draft)"
+  done
+}
+
 # Compose the PR from the handoff: sets PR_TITLE, PR_BODY, PR_DRAFT ("--draft" or
 # empty) and PR_WHY (the draft reasons, for the operator's terminal). Takes the title
 # pr_title produced, which may be empty. Pure apart from reading the clone's .agent
@@ -131,8 +172,8 @@ provenance_version() {
 # Operator instructions (`007 revise <task>`) go to the terminal via PR_WHY, never into
 # the body: only the operator can run them, and the body is read by every reviewer.
 pr_compose() {
-  local clone="$1" branch="$2" summary="$3" title="$4" rv_result="$5" rv_detail="$6" n prov
-  PR_TITLE="$title"; PR_DRAFT=""; PR_WHY=""
+  local clone="$1" branch="$2" summary="$3" title="$4" rv_result="$5" rv_detail="$6" policy="${7:-}" n prov
+  PR_TITLE="$title"; PR_DRAFT=""; PR_WHY=""; PR_LABELS=""
   if [ -n "$summary" ]; then PR_BODY="$summary"
   elif attributed; then PR_BODY="Automated by a 007 field agent."
   else PR_BODY=""; fi
@@ -149,6 +190,19 @@ pr_compose() {
 }$n"
   if revert_check_drafts "$rv_result"; then
     PR_DRAFT="--draft"; PR_WHY="${PR_WHY:+$PR_WHY; }revert check $rv_result"
+  fi
+  # Project policy (#7): a match, or a policy that couldn't be applied, drafts and labels
+  # the PR. pr-watch never merges a draft or a PR carrying the label, so this holds
+  # whether or not the agent read the policy.
+  if [ -n "$policy" ]; then
+    n="$(policy_note "$policy")"
+    if [ -n "$n" ]; then
+      PR_BODY="${PR_BODY:+$PR_BODY
+
+}$n"
+      PR_DRAFT="--draft"; PR_WHY="${PR_WHY:+$PR_WHY; }$(policy_why "$policy")"
+      PR_LABELS="$(policy_labels "$policy")"
+    fi
   fi
   if [ -s "$clone/.agent/decisions.md" ]; then
     PR_BODY="${PR_BODY:+$PR_BODY
@@ -379,12 +433,17 @@ process() {
           _title="$(pr_title "$summary" "$wt" "$baseref")"
           [ -z "$_title" ] && is_conventional "$_cur" && _title="$_cur"
           [ -z "$_title" ] && echo "[defect] $branch — agent left no Conventional summary or commit subject; drafting for a title"
-          pr_compose "$clone" "$branch" "$summary" "$_title" "$rv_result" "$rv_detail"
+          # Project policy, read from the base branch and applied to the replayed change.
+          local _policy; _policy="$(python3 "$HERE/lib/policy.py" check "$wt" "$baseref" HEAD 2>&1)"
+          [ -n "$_policy" ] || _policy='{"error":"the policy checker produced no output"}'
+          pr_compose "$clone" "$branch" "$summary" "$_title" "$rv_result" "$rv_detail" "$_policy"
           _title="$PR_TITLE"; _body="$PR_BODY"; _draft="$PR_DRAFT"; _why="$PR_WHY"
           if _out="$(cd "$MAIN" && gh pr create $_draft --head "$branch" --base "$BASE" \
                        --title "$_title" --body "$_body" 2>&1)"; then
             _d=""; [ -n "$_draft" ] && _d=" (DRAFT — $_why)"
             echo "[pr] opened $branch -> $_out$_d"; _prurl="$_out"
+            pr_add_labels "$branch" "$PR_LABELS"
+            printf '%s' "$PR_LABELS" > "$clone/.agent/hold-labels"
           else
             case "$_out" in
               *"already exists"*)
@@ -394,6 +453,8 @@ process() {
                 # retitle is never clobbered.
                 ( cd "$MAIN" && gh pr edit "$branch" --body "$_body" >/dev/null 2>&1 )
                 _prurl="$(cd "$MAIN" && gh pr view "$branch" --json url -q .url 2>/dev/null)"
+                pr_add_labels "$branch" "$PR_LABELS"
+                printf '%s' "$PR_LABELS" > "$clone/.agent/hold-labels"
                 if is_conventional "$_title" && ! is_conventional "$_cur"; then
                   ( cd "$MAIN" && gh pr edit "$branch" --title "$_title" >/dev/null 2>&1 )
                 fi

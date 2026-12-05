@@ -199,6 +199,9 @@ shareable and that mapping is itself the thing being protected.
   shape in the brief — the agent implements it, never designs it. Schema-touching
   PRs are owner-reviewed and never auto-merged. (The field-protocol tells agents to
   stop and report rather than invent DDL; the real gate is you approving up front.)
+  With a `007.policy.yaml` in the repo (`007 init` writes one), M also checks every
+  change against it and opens a matching PR as a labelled draft that `pr-watch`
+  never merges, whether or not the agent followed the rule.
 - **The agent can ask.** If a task hinges on a design fork you couldn't
   pre-decide, the agent **pauses** (`needs_input`) and writes a question instead of
   guessing. Surface it with `007 status` / `007 questions <task>`, and answer +
