@@ -23,6 +23,7 @@ c="$WORK/c"; mkdir -p "$c/.agent"
 printf 'request-changes' > "$c/.agent/verdict"; printf 'Needs a test.' > "$c/.agent/review.md"
 printf -- '- kept the old flag name' > "$c/.agent/decisions.md"
 unset SANDBOX_PROVENANCE SANDBOX_ATTRIBUTION
+export SANDBOX_VERSION=""   # pin: the checkout's own tag would change the footer
 
 # --- default: attributed --------------------------------------------------------
 pr_compose "$c" work/t "fix: thing
@@ -43,6 +44,15 @@ pr_compose "$WORK/none" work/t "" "fix: thing" "" ""
 ---
 <sub>Produced by a [007](https://github.com/simonibsen/007) field agent.</sub>" ] || fail "attributed empty-summary body: $PR_BODY"
 ok "an empty summary falls back to the attributed line"
+
+SANDBOX_VERSION=v0.4.0
+pr_compose "$WORK/none" work/t "fix: thing" "fix: thing" "" ""
+has "versioned" "Produced by a [007 v0.4.0](https://github.com/simonibsen/007) field agent."
+SANDBOX_VERSION=abc1234
+pr_compose "$WORK/none" work/t "fix: thing" "fix: thing" "" ""
+has "untagged" "Produced by a [007](https://github.com/simonibsen/007) field agent."
+SANDBOX_VERSION=""
+ok "the footer carries a release version, and omits a bare SHA"
 
 # --- attribution off -------------------------------------------------------------
 SANDBOX_ATTRIBUTION=0
