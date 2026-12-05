@@ -5,126 +5,127 @@
 
 # 007
 
-Run Claude Code agents **fast, unattended, and in parallel** — safely — by putting
-each whole agent inside a firewalled container and letting a trusted host
-supervisor do the signing + pushing. The point is **dev speed**; the security is
-the cheap enabler that makes "unattended `--dangerously-skip-permissions`" safe.
+007 runs Claude Code agents unattended and in parallel. Each agent runs inside its
+own firewalled container, and a trusted process on the host does the signing and
+pushing. The goal is development speed. The containment is what makes it
+reasonable to run `--dangerously-skip-permissions` with nobody watching.
 
-Generic core + one per-project config (`007.conf`), so the mechanism drops into
-any repo. Standalone and MIT-licensed; first proven end-to-end on the gefion
-codebase.
+The core is generic. Each project adds one config file (`007.conf`), so it works
+in any repo. It is standalone and MIT-licensed, and was first run end to end on
+the gefion codebase.
 
-**You drive it from a Claude Code session, not the terminal.** The `/007` skill
-turns *"fix #212"* into a written brief, a dispatched contained agent, and a shipped
-PR via M — you supervise, you don't hand-run the plumbing. The `./007` and `M`
-commands throughout this README are the machinery that skill drives.
+You normally drive it from a Claude Code session rather than the terminal. The
+`/007` skill takes a request like "fix #212", writes a brief, dispatches a
+contained agent, and hands the result to M, which opens the PR. The `./007` and
+`M` commands in this README are what the skill runs underneath.
 
-## Key features
+## Features
 
-- **Driven from a Claude Code session.** The `/007` skill runs the whole prep →
-  brief → dispatch → ship loop from chat — you describe the issue and review the PR;
-  the CLI is the substrate it drives.
-- **Read-only advisor agents.** `007 brief` has Q draft an execution-ready brief from an
-  issue; and by default M runs an independent reviewer over each field agent's diff before
-  the PR and folds the verdict in — advisory, not a gate (`SANDBOX_REVIEW=0` hands it back
-  to you). Both contained, both produce a document, so you verify before you dispatch and
-  again before you ship.
-- **Whole agent in a firewalled box.** Each field agent runs
-  `--dangerously-skip-permissions` inside its own container — free to edit, run
-  tests, and commit, behind **default-deny egress** (only the Anthropic API + your
-  dev DB) with no host credentials. Structural containment, not a tool-allowlist.
-- **Keys never touch the agent.** The worker can't push, sign, or reach GitHub.
-  The host handler **M** — the only key-holder — re-signs each commit with *your*
-  key, **authors it as you**, pushes, and opens the PR. You review PRs, not
-  permissions.
-- **Parallel fleet, fully isolated.** Run many agents at once; each gets its own
-  clone, branch (`work/<task>`), container, and **per-worker test DB** — no
-  collisions.
-- **The agent can talk back — three ways.** Out-of-scope bugs → `findings.jsonl`
-  (M files them as issues). A fork it can't resolve → `questions.md` (it **pauses**;
-  you `007 answer`, it **resumes** from its work-in-progress). A call it *can* make
-  → `decisions.md` (M surfaces it as "Design calls" in the PR for you to confirm).
-- **Bounded, never wasteful.** Per-agent turn + wall-clock caps; on overrun the
-  agent is stopped and its work-in-progress is **auto-salvaged** (auto-committed +
-  gated → shipped if green, skipped if not) — a runaway can't burn tokens or lose
-  work.
-- **A gate before it ships, and CI closes the loop.** The worker runs your test gate
-  (wall-clock bounded); M only ships a green handoff; CI runs the full suite on the PR.
-  If that CI comes back red, **`007 pr-watch` re-dispatches the agent to fix it** — the
-  failing logs plus its original brief, bounded so it can't thrash — then re-ships and
-  merges once green. You stay the final gate.
-- **Governance built in.** All **DDL / schema changes need owner approval** — the
-  agent is told to *stop and report* rather than invent schema.
-- **Drops into any repo.** One per-project file (`007.conf`) + two skills that
-  travel with it: `operator` (drive the fleet + write briefs) and `field-protocol`
-  (the agent's house rules). Auth via a Claude subscription token or an API key.
-  Self-hosted, ~300 lines of auditable bash, MIT.
+- **Driven from a Claude Code session.** The `/007` skill runs the prep, brief,
+  dispatch and ship steps from chat. You describe the issue and review the PR.
+- **Read-only advisor agents.** `007 brief` has Q draft a brief from an issue. By
+  default, M also runs an independent reviewer over each agent's diff before
+  opening the PR and includes its verdict. The review is advisory and does not
+  block the ship (`SANDBOX_REVIEW=0` turns it off). Both advisors run contained
+  and produce a document, so you can check the plan before dispatch and the
+  result before merge.
+- **The whole agent runs in the container.** Each field agent runs with
+  `--dangerously-skip-permissions` in its own container. It can edit, run tests
+  and commit, but egress is denied by default except to the Anthropic API and
+  your development database, and it holds no host credentials. The container
+  does the containing, not a tool allowlist.
+- **The agent never holds your keys.** It cannot push, sign, or reach GitHub.
+  M, the host-side handler, is the only component with keys. It re-signs each
+  commit with your key, sets you as the author, pushes, and opens the PR.
+- **Parallel and isolated.** Many agents can run at once. Each gets its own
+  clone, branch (`work/<task>`), container and test database, so they don't
+  collide.
+- **Three ways for the agent to report back.** Bugs outside the task go to
+  `findings.jsonl`, and M files them as issues. A design question it can't settle
+  goes to `questions.md`: the agent pauses, you run `007 answer`, and it resumes
+  from where it stopped. A judgement call it can make goes to `decisions.md`, and
+  M lists it in the PR under "Design calls" for you to confirm.
+- **Bounded runs.** Each agent has a turn cap and a wall-clock cap. If it hits
+  either, it is stopped and its work in progress is committed and gated. It ships
+  if the gate passes and is skipped if not. A runaway agent can't keep spending
+  tokens, and its work isn't lost.
+- **A test gate before shipping, then CI.** The agent's container runs your test
+  gate with a time limit, and M ships only a passing handoff. CI then runs the
+  full suite on the PR. If CI fails, `007 pr-watch` re-dispatches the agent with
+  the failing logs and its original brief, a bounded number of times, then
+  re-ships and merges once CI passes. You still review before it lands.
+- **Schema changes need owner approval.** Agents are told to stop and report
+  rather than write Data Definition Language (DDL) or invent schema.
+- **Works in any repo.** One per-project file (`007.conf`) plus two skills that
+  come with it: `operator`, for driving the fleet and writing briefs, and
+  `field-protocol`, the agent's house rules. Authentication is a Claude
+  subscription token or an API key. It is self-hosted, MIT-licensed, and a few
+  short bash scripts you can read end to end.
 
-## The main interface — the `/007` skill
+## Main interface: the `/007` skill
 
-You rarely type the CLI by hand. The **`skills/operator`** skill teaches a host
-Claude Code session the whole `prep → brief → dispatch → ship` workflow — how to
-turn an issue into a brief a fire-and-forget agent can execute, dispatch the fleet,
-and ship each result via M. Activate it once:
+You rarely need to type the commands yourself. The `skills/operator` skill
+teaches a Claude Code session the prep, brief, dispatch and ship workflow: how to
+turn an issue into a brief an unattended agent can carry out, how to dispatch it,
+and how to ship the result through M. Enable it once:
 
 ```bash
 ln -s ~/src/007/skills/operator ~/.claude/skills/007   # then `/007` in any session
 ```
 
-Then, in any Claude Code session on the repo, run `/007` and say what you want
-fixed — the skill writes the brief, dispatches the contained agent, and hands the
-result to M for signing + the PR. (The `field-protocol` skill is separate — it's
-mounted into the *container* for the agent, not installed on your host.)
+Then run `/007` in a Claude Code session on the repo and say what you want fixed.
+The skill writes the brief, dispatches the agent, and hands the result to M to
+sign and open the PR. The `field-protocol` skill is separate: it is mounted into
+the agent's container, not installed on your host.
 
-The `./007` and `M` commands in the rest of this README are exactly what the skill
-drives; reach for them directly when you want manual control.
+The `./007` and `M` commands below are what the skill runs. Use them directly
+when you want manual control.
 
-## The name — 007, M, Q (and how it maps to the design)
+## The names: 007, M and Q
 
-The names are a James Bond conceit, and each one is load-bearing — it *is* the role.
+The names come from the James Bond stories, and each one describes the role.
 
-- **007** — a "00" agent has a *license to kill*; the field agent has a **license
-  to operate** — permission to run `--dangerously-skip-permissions` and act without
-  asking. The container is what makes that license safe. The whole tool is named
-  for this: an agent you can turn loose, *because* it's boxed.
-- **M** — Bond's superior at MI6, who holds the authority and sanctions the
-  mission. Here **M is the host handler that holds *your* keys** — the only
-  component that can sign, push, open PRs, or file issues. The field agent acts,
-  but its work isn't *official* until M signs it. (Called "the supervisor" in the
-  sections above.)
-- **Q** — the quartermaster who **briefs** Bond and equips him before a mission.
-  Here **Q is the briefer role** — turning an issue into an execution-ready brief
-  (design settled *before* dispatch) so a fire-and-forget agent can execute
-  without asking. Q is a *role*, not yet a separate program — currently played by
-  you / the orchestrating session (the `operator` skill **is** the Q discipline).
+- **007.** A "00" agent has a licence to kill. The field agent has a licence to
+  operate: it runs with `--dangerously-skip-permissions` and acts without asking.
+  The container is what makes that safe, which is why the tool is named after it.
+- **M.** Bond's superior, who authorises the mission. Here M is the host-side
+  handler that holds your keys, and the only component that can sign, push, open
+  PRs or file issues. The agent's work isn't official until M signs it.
+- **Q.** The quartermaster who briefs Bond before a mission. Here Q turns an
+  issue into a brief with the design already decided, so an unattended agent can
+  carry it out without asking. `007 brief` runs Q as a read-only agent; the
+  `operator` skill follows the same approach when it writes a brief itself.
 
-So the flow is the Bond hierarchy: **Q briefs → 007 executes (contained) → M
-authorizes + ships.** The naming isn't decoration — it encodes the separation of
-concerns that *is* the trust model: the field agent is deliberately powerless (no
-keys), authority is centralized in the host (M), and briefing is a distinct
-up-front discipline (Q). *You review the finished mission (the PR); you don't hand
-out permissions.*
+The flow follows the same order: Q briefs, 007 carries out the work in the
+container, and M signs and ships. That split is the trust model. The field agent
+has no keys, authority sits with M on the host, and the design is settled in the
+brief before anything runs. You review the result as a PR instead of approving
+permissions one at a time.
 
-## Why this shape (vs the alternatives)
+## Why the whole agent is in the container
 
-The decisive requirement is **run `--dangerously-skip-permissions` safely.** That
-demands *structural* containment (the box holds the agent no matter what it does),
-not *policy* (a tool-allowlist that fails silently if wrong). So the **whole agent
-runs in the container** — unlike Dagger container-use (agent on host + MCP tools),
-where skip-permissions leaves native host tools unguarded.
+The main requirement is running `--dangerously-skip-permissions` safely. That
+needs containment that holds whatever the agent does, rather than a tool
+allowlist that fails silently when it is wrong. So the whole agent runs inside
+the container. Dagger's container-use takes the other approach, with the agent on
+the host and its tools exposed over the Model Context Protocol (MCP); with
+permissions skipped, the agent's native host tools are left unguarded.
 
-## Trust model — capability, not politeness
+## Trust model
 
-The worker **cannot** push or sign, because it lacks the capability:
-- its clone has **no git remote** → nowhere to push;
-- **no SSH signing key, no push credential** → commits land unsigned; the
-  supervisor re-signs with your key and pushes;
-- **default-deny egress firewall** (fail-closed): only the Anthropic API + the
-  configured host DB are reachable — **no GitHub** (the supervisor brokers PRs and
-  issues; smallest exfil surface);
-- runs **non-root as your UID**; blast radius = a throwaway clone + dev-DB writes.
+The agent can't push or sign because it doesn't have the means to:
 
-`worker/settings.json` deny-rules are defense-in-depth only.
+- its clone has no git remote, so there is nowhere to push;
+- it has no SSH signing key or push credential, so its commits are unsigned until
+  M re-signs them with your key;
+- an egress firewall denies everything by default and fails closed. Only the
+  Anthropic API and the configured development database are reachable. GitHub is
+  not; M handles PRs and issues, which keeps the routes for leaking data to a
+  minimum;
+- it runs as your UID, not root. The most it can damage is a throwaway clone and
+  the development database.
+
+The deny rules in `worker/settings.json` are a second layer only.
 
 ## Quickstart
 
@@ -143,72 +144,75 @@ docker build -t 007-worker --build-arg UID=$(id -u) --build-arg GID=$(id -g) wor
 ./M --once
 ```
 
-You review **PRs**, not permissions.
+## Ways to use it
 
-## Ways to use it in a project
-
-**One task, watch it.**
+**One task, watched.**
 ```bash
 ./007 fix-210 "Fix #210 …"      # attached
 ./M --once                       # sign + author + push + PR
 ```
 
-**A fleet, fire-and-forget.** Dispatch many; the supervisor ships each as it goes green:
+**Several tasks, unattended.** Dispatch as many as you like; M ships each one as
+its gate passes:
 ```bash
 ./007 --detach fix-210        "Fix #210 …"
 ./007 --detach add-authz-test "Add tests for the authz middleware …"
 ./007 --detach refactor-cli   "Split cli.py's fundamentals commands into a submodule …"
 ./M     # daemon: watches every clone, ships each green handoff
 ```
-Every worker is isolated — own clone, branch `work/<task>`, container, and test DB
-(`…_ws_<task>`) — so parallel runs never collide.
+Each agent has its own clone, branch `work/<task>`, container and test database
+(`…_ws_<task>`), so parallel runs don't collide.
 
-**Let the agent file the bugs it trips over.** The bundled `field-protocol` skill
-already tells every agent to record out-of-scope findings (rather than fix them)
-to `.agent/findings.jsonl`; the contained agent can't reach GitHub, so it writes
-the data and **M files the issues** on the repo. No brief boilerplate needed —
-though you can nudge it:
+**Have the agent file the bugs it finds.** The `field-protocol` skill already
+tells every agent to record bugs outside its task in `.agent/findings.jsonl`
+instead of fixing them. The agent can't reach GitHub, so it writes the data and M
+files the issues. You don't need to say this in the brief, though you can:
 ```bash
 ./007 fix-210 "Fix #210. Stay alert for unrelated bugs and log them per your field protocol."
 ```
 
-**Operate.**
+**Check on running agents.**
 ```bash
 ./007 status          # workers + handoff state (working / READY / pushed)
 ./007 logs fix-210    # live agent output
 ./007 stop fix-210    # kill a worker
 ```
 
-**Let the agent ask when it's genuinely stuck.** For a task that hinges on a
-design fork you couldn't pre-decide, the agent **pauses and asks** instead of
-guessing — it writes the question and suspends (`needs_input`); you answer and it
-**resumes from its work-in-progress**:
+**Let the agent ask when it is stuck.** When a task depends on a design choice
+you couldn't make in advance, the agent stops and asks instead of guessing. It
+writes the question and pauses (`needs_input`). When you answer, it resumes from
+its work in progress:
 ```bash
 ./007 status                     # shows "needs_input" for a paused task
 ./007 questions fix-210          # read the question
 ./007 answer fix-210 "Use rank-based selection."   # answer + resume
 ```
-Reserve it for big forks — the brief should still settle everything you can.
+Keep this for real design choices. The brief should still settle everything it
+can.
 
-**Enter the box.** Debug a task's environment, or drive Claude interactively inside it:
+**Open a shell in the container.** To debug a task's environment, or to run
+Claude interactively inside it:
 ```bash
 ./007 shell fix-210            # a bash shell in the worker's box (clone · venv · dev DB)
 ./007 shell fix-210 --locked   # ...with the agent's fail-closed firewall reproduced
 ./007 shell fix-210 --agent    # interactive Claude in the box (still gated + shipped by M)
 ```
-For debugging a stuck task, running the gate by hand, or present-human / exploratory work.
+This is useful for a stuck task, running the gate by hand, or exploratory work
+with a person at the keyboard.
 
-**Drive the shipped PRs to merged.** CI on the PR is the real gate. `pr-watch` merges what
-passes (handling the strict "up to date" rule), and on a red **re-dispatches the agent to
-fix it** — the same brief-in-context loop as `revise`, bounded so it can't thrash:
+**Take shipped PRs through to merge.** CI on the PR is the final automated check.
+`pr-watch` merges PRs that pass, including updating branches that have fallen
+behind when the repo requires them to be up to date. When CI fails, it
+re-dispatches the agent to fix it, using the same brief-plus-feedback loop as
+`revise`, and stops after a set number of attempts:
 ```bash
 ./007 pr-fix   fix-210                  # re-dispatch to fix its PR's failing CI (one pass)
 ./007 pr-watch fix-210 add-authz-test   # merge greens; auto-pr-fix reds; until merged/capped/timeout
 ```
-Run `pr-watch` in the background with your host auth token exported (it dispatches agents
-and runs M). You stay the final gate — it merges only what CI already passed.
+Run `pr-watch` in the background with your host auth token exported, since it
+dispatches agents and runs M. It only merges what CI has passed.
 
-## Adopt it in another project
+## Using it in another project
 
 ```bash
 cd ~/src/otherproject
@@ -217,11 +221,13 @@ $EDITOR 007.conf               # deps build, test gate, DB, egress, timeouts, fi
 /path/to/007/007 <task> "<prompt>"
 ```
 
-`007.conf` is the ONLY project-specific file — how to build deps, the test gate
-(+ `SANDBOX_GATE_TIMEOUT`), an optional per-worker DB (`%TASK%`), the egress
-allowlist, sign/push policy, and findings cap/label. The core stays generic; see
-`007.conf.example`. The first run builds a cached dependency venv (later runs start
-in seconds); a hung or firewall-blocked gate fails closed at the timeout.
+`007.conf` is the only project-specific file. It sets how to build dependencies,
+the test gate and its timeout (`SANDBOX_GATE_TIMEOUT`), an optional per-agent
+database (`%TASK%`), the egress allowlist, signing and push policy, and the
+findings cap and label. Everything else stays generic; see `007.conf.example`.
+The first run builds a cached dependency virtualenv, so later runs start
+quickly. A gate that hangs or is blocked by the firewall fails closed when it
+times out.
 
 ## The flow
 
@@ -257,37 +263,48 @@ flowchart TD
     YOU -->|approve| MERGED
 ```
 
-*Solid = the automatic ship path; dashed = the human-in-the-loop steps you drive (invoke
-Q, answer escalations, revise). After the PR, **CI is the real gate**: `007 pr-watch` merges
-what passes and, on a red, re-dispatches the agent via `007 pr-fix` (bounded) to fix it —
-the same brief-in-context loop as `revise`. Everything in the box is contained — no keys,
-fail-closed egress.*
+*Solid lines are the automatic path to a PR. Dashed lines are the steps you
+drive: running Q, answering questions, and revising. After the PR, CI decides:
+`007 pr-watch` merges what passes and sends failures back to the agent through
+`007 pr-fix`, a bounded number of times. Everything inside the container runs
+without keys and behind the fail-closed firewall.*
 
-Worker edits + tests in its box → commits (unsigned, throwaway identity) → on a
-gate that passes within its timeout, drops `.agent/handoff.json`. If the agent
-couldn't commit, the worker **auto-commits** so nothing is stranded. An agent is
-also **turn- and time-capped** (`SANDBOX_MAX_TURNS` / `SANDBOX_AGENT_TIMEOUT`), so a
-runaway is stopped and *salvaged* (its work-in-progress auto-committed + gated),
-never left to burn tokens. Throughout, the agent drops milestone breadcrumbs to
-`.agent/progress`; if it's cut off, the salvage folds the last **phase** into the
-handoff (and tags it `salvaged`, not `ready`), so a finished-but-cut run is
-distinguishable from one that barely started. On a **green-gated** handoff the
-supervisor fetches that branch, `rebase -f --gpg-sign`s it with **your**
-key **and resets the author to you**, pushes, opens the PR (surfacing the agent's flagged **design calls** from
-`.agent/decisions.md`), and files any `.agent/findings.jsonl` as issues. You
-review PRs, not permissions.
+The agent edits and tests inside its container and commits under a throwaway,
+unsigned identity. If the gate passes within its timeout, the container writes
+`.agent/handoff.json`. If the agent didn't commit its changes, the container
+commits them so nothing is left behind.
+
+Each agent is capped by turns and by time (`SANDBOX_MAX_TURNS` and
+`SANDBOX_AGENT_TIMEOUT`). An agent that hits a cap is stopped, and its work in
+progress is committed and gated. As it works, the agent records milestones in
+`.agent/progress`. If it is cut off, the handoff includes the last phase it
+reached and is marked `salvaged` rather than `ready`, so you can tell a run that
+nearly finished from one that barely started.
+
+When a handoff has a passing gate, M fetches the branch, re-signs it with your
+key using `rebase -f --gpg-sign`, and resets the author to you. It then pushes,
+opens the PR with any design calls from `.agent/decisions.md`, and files
+`.agent/findings.jsonl` as issues.
 
 ## Status
 
-**Loop closed end-to-end (2026-08):** a contained agent on a Claude subscription
-fixed a real issue → auto-commit → gate → **host-signed, host-authored PR** (#215
-on gefion). Verified along the way: firewall fail-closed (DB reachable, external
-egress blocked); N isolated parallel workers; in-worker push refused; unsigned
-worker commit → signed + author-reset PR; a hung gate fails closed at its timeout.
-Newer bits — agent-reported findings → filed issues — are implemented and
-unit-checked but not yet exercised by a live agent.
+**First end-to-end run (2026-08):** an agent in the container, authenticated
+with a Claude subscription, fixed a real gefion issue
+([simonibsen/gefion#215](https://github.com/simonibsen/gefion/pull/215)). Its work was
+committed, gated, then signed and authored on the host and opened as a PR. That
+run also confirmed the following:
 
-**Hardening TODO:** inject auth via a host proxy so the agent never holds the raw
-token (today it's in the container env). The rest — skills, budget/ledger +
-in-progress reporting, stream-json logging, per-task model/effort — is in
-`ROADMAP.md`.
+- the firewall fails closed (the database is reachable, external traffic is
+  blocked);
+- several agents run in parallel without interfering;
+- a push from inside the container is refused;
+- unsigned agent commits come out as a signed PR with you as author;
+- a hung gate fails closed at its timeout.
+
+Filing agent findings as issues is implemented and unit-tested but hadn't yet
+been exercised by a live agent at that point.
+
+**Hardening still to do:** route authentication through a proxy on the host so
+the agent never holds the raw token; it is currently passed into the container
+environment. Further work (budget tracking, in-progress reporting, streaming
+logs, per-task model and effort) is in `ROADMAP.md`.

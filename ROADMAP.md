@@ -1,123 +1,148 @@
-# 007 — Roadmap
+# 007 roadmap
 
-Core is built and validated under colima. The live agent has been exercised
-end-to-end; every mechanism worked — the only blocker was the API account's
-credit balance ("credit too low"), which is billing state outside 007.
+The core is built and was validated under colima. A live agent has run end to
+end and every mechanism worked. The only thing that stopped that run was the API
+account's credit balance ("credit too low"), which is billing state outside 007.
 
 ## Validated (2026-08-07)
 
-- Firewall fail-closed; egress locked to Anthropic API + the configured DB.
-- Cached dependency venv **reused** across workers (built once by the prep step).
-- API key injected correctly; `claude` reaches `api.anthropic.com` **through**
-  the locked-down firewall and gets real API responses.
-- Gate runs; per-clone `handoff.json` written atomically; `M` re-signs + pushes.
-- Live `#203`: all of the above confirmed with a real `claude` agent. Stopped
-  only at "Credit balance is too low" — account billing, not the sandbox.
+- The firewall fails closed, and egress is limited to the Anthropic API and the
+  configured database.
+- The cached dependency virtualenv is built once by the prep step and reused
+  across workers.
+- The API key is passed in correctly, and `claude` reaches `api.anthropic.com`
+  through the locked-down firewall and gets real responses.
+- The gate runs, each clone's `handoff.json` is written atomically, and `M`
+  re-signs and pushes.
+- The live run on gefion
+  [#203](https://github.com/simonibsen/gefion/issues/203) confirmed all of the above with a real `claude` agent.
+  It stopped only at "Credit balance is too low", which is account billing, not
+  the sandbox.
 
 ## Three roles (design)
 
-Fire-and-forget + `--dangerously-skip-permissions` means the agent **cannot ask
-a clarifying question mid-run** — every unresolved fork becomes a silent
-autonomous guess. So remove the forks *before* dispatch, and verify *after*.
+An unattended agent running with `--dangerously-skip-permissions` can't stop to
+ask a clarifying question, so every open design question turns into a guess made
+without anyone seeing it. The fix is to settle those questions before dispatch
+and check the result afterwards.
 
-- **Q — briefer / pre-verify.** Issue → execution-ready plan: diagnosis, the
-  exact change, test strategy, acceptance criteria, **files in scope**. Design is
-  settled and reviewed here. Read-only, safe. Reviewing a plan ≪ reviewing a bad
-  diff (a design decision baked into a diff is the hardest thing to review).
-- **007 — field agent.** Executes the settled plan, skip-permissions, contained.
-  No design latitude.
-- **M — handler / post-verify.** Re-run the gate, sign, push, open the PR. Holds
-  the keys. Cheap optional guard: reject a handoff whose touched files fall
-  **outside** the plan's declared scope (runaway-agent backstop).
+- **Q: briefer, checks before.** Turns an issue into a plan the agent can carry
+  out: the diagnosis, the exact change, the test strategy, acceptance criteria,
+  and the files in scope. The design is settled and reviewed here. Q is
+  read-only, so this step is safe. Reviewing a plan is much cheaper than
+  reviewing a bad diff, because a design decision buried in a diff is the
+  hardest thing to review.
+- **007: field agent.** Carries out the settled plan with permissions skipped,
+  inside the container. It makes no design decisions.
+- **M: handler, checks after.** Re-runs the gate, signs, pushes and opens the
+  PR, and holds the keys. A cheap optional check: reject a handoff that touches
+  files outside the plan's declared scope, as a backstop against a runaway
+  agent.
 
-## Skills (ship with the repo → travel to every project that adopts 007)
+## Skills (shipped with the repo, so every project that adopts 007 gets them)
 
-- **Operator skill (`/007`)** — ✅ **SHIPPED** (`skills/operator`, host-facing;
-  `ln -s ~/src/007/skills/operator ~/.claude/skills/007` to activate). The
-  `prep → brief → dispatch → M` workflow, the safety model, concurrency rules, and
-  *how to write a brief* (the Q discipline: settle the design before you dispatch).
-- **Field protocol** — ✅ **SHIPPED** (`skills/field-protocol`, mounted to
-  `~/.claude/skills` + an always-read `~/.claude/CLAUDE.md` pointer). Standing
-  house rules for the contained agent: the handoff contract, "you can't push and
-  that's expected," write `.agent/summary.txt`, honor the repo's own TDD, **stay
-  in declared scope**, and **report (don't fix) out-of-scope bugs** to
-  `.agent/findings.jsonl`. Keeps each brief carrying only the task.
+- **Operator skill (`/007`).** Shipped (`skills/operator`, used on the host;
+  enable it with `ln -s ~/src/007/skills/operator ~/.claude/skills/007`). It
+  covers the `prep → brief → dispatch → M` workflow, the safety model,
+  concurrency rules, and how to write a brief, which is Q's job: settle the
+  design before dispatch.
+- **Field protocol.** Shipped (`skills/field-protocol`, mounted into
+  `~/.claude/skills` in the container, with a pointer in `~/.claude/CLAUDE.md`
+  so it is always read). These are the standing rules for the agent: the
+  handoff contract; that it can't push and that this is expected; writing
+  `.agent/summary.txt`; following the repo's own TDD rules; staying within the
+  declared scope; and reporting, not fixing, bugs outside the task in
+  `.agent/findings.jsonl`. With these in place, each brief only has to describe
+  the task.
 
 ## `007 prep`
 
-Build dependencies with **open egress** (trusted, no agent) into the cached venv
-volume, then agents run **locked-down** reusing it. Surfaced by the live run: the
-firewall (correctly) blocks pypi at build time. Separates *trusted build* from
-*untrusted run* — the untrusted agent never needs registry egress.
+Build dependencies with open egress (trusted, no agent running) into the cached
+virtualenv volume, then run agents with egress locked down, reusing it. The live
+run showed why: the firewall correctly blocks PyPI at build time. This separates
+the trusted build from the untrusted run, so the agent never needs to reach a
+package registry.
 
-## Budget / cost — layered: enforce where you spend, account where you review
+## Budget and cost
 
-- **Hard cap → the key.** A dedicated Anthropic **workspace key with a spend
-  limit**. Platform-enforced; the agent physically can't exceed it. Capability,
-  not policy — the same reason the agent can't push or sign.
-- **Per-agent bound → dispatch.** ✅ **SHIPPED** — `claude --max-turns`
-  (`SANDBOX_MAX_TURNS`, default 80) + a container wall-clock timeout
-  (`SANDBOX_AGENT_TIMEOUT`, default 1200s). On either cap the agent's
-  work-in-progress is auto-committed + gated (salvaged), not lost. Surfaced live
-  by #214 (an agent looped ~27 min past a solved task).
-- **Soft fleet ceiling + accounting → M.** M runs post-hoc, so it *measures and
-  governs*; it is not the meter.
-  - Handoff carries `cost_usd` + token counts (from `claude -p --output-format json`).
-  - M appends each finished task to a **shared, append-only**
-    `~/.007/<repo>/ledger.jsonl`. M is the single trusted writer; **agents never
-    touch it** (they only ever write their own per-clone files) → no shared-write
-    race. Append-only → no lost updates + a free audit trail (matches gefion's
-    own ledger style).
-  - Dispatch reads the ledger's sum and refuses to launch when depleted.
-  - Policy gate: hold-for-review any task that blew its budget (green but 10×
-    expected cost = something's off).
-- **In-progress reporting.** The running agent's entrypoint tees
-  `claude -p --output-format stream-json` into a **per-clone** `.agent/progress.json`
-  (cost-so-far, turns, heartbeat). `007 status` / `007 budget` folds *in-progress*
-  (each clone's progress file) + *completed* (the ledger) into one live view of
-  fleet spend vs budget **while work is running**. Per-clone again → no race.
+Enforce limits where the money is spent, and keep accounts where the work is
+reviewed.
 
-> The shared ledger is **advisory** (fast, inspectable, self-governance); it
-> can't stop the API from charging. The **hard** stop lives on the capped key.
+- **Hard cap, on the key.** A dedicated Anthropic workspace key with a spend
+  limit. The platform enforces it, so the agent can't exceed it. This is the
+  same reasoning as signing and pushing: the agent lacks the means, rather than
+  being asked not to.
+- **Per-agent limits, at dispatch.** Shipped: `claude --max-turns`
+  (`SANDBOX_MAX_TURNS`, default 80) and a container wall-clock timeout
+  (`SANDBOX_AGENT_TIMEOUT`, default 1200s). When either limit is hit, the
+  agent's work in progress is committed and gated rather than lost. Prompted by
+  gefion [#214](https://github.com/simonibsen/gefion/issues/214), where an agent kept looping for a long time after the task was done.
+- **Fleet-wide soft limit and accounting, in M.** M runs after the fact, so it
+  measures and enforces policy; it doesn't meter spend as it happens.
+  - The handoff carries `cost_usd` and token counts (from
+    `claude -p --output-format json`).
+  - M appends each finished task to a shared, append-only
+    `~/.007/<repo>/ledger.jsonl`. M is the only writer and agents never touch
+    it; they only write their own per-clone files, so there is no race on a
+    shared file. Append-only means no lost updates and an audit trail for free,
+    in the same style as gefion's own ledger.
+  - Dispatch reads the ledger's total and refuses to launch when the budget is
+    used up.
+  - Policy check: hold for review any task that went far over its expected
+    cost, even if its gate passed, since that usually means something went
+    wrong.
+- **In-progress reporting.** The agent's entrypoint copies
+  `claude -p --output-format stream-json` into a per-clone
+  `.agent/progress.json` (cost so far, turns, a heartbeat). `007 status` or
+  `007 budget` combines the in-progress files with the ledger of completed
+  tasks, giving a live view of fleet spend against budget while work is
+  running. Each clone writes its own file, so again there is no race.
 
-## Model & effort routing — Q selects, dispatch passes, M records
+> The shared ledger is advisory. It is fast, easy to inspect, and lets the fleet
+> limit itself, but it can't stop the API from charging. The hard stop is the
+> spend limit on the key.
 
-Both are first-class `claude` flags, so wire them as per-task fields in the brief:
+## Model and effort: Q chooses, dispatch passes, M records
 
-- **`--model`** — `sonnet` · `opus` · `haiku` · `fable` · `opusplan` · full IDs
-  (`claude-opus-5`, …). **Default is unpinned → Opus 5 on Max** (no auto-routing),
-  so *every* task runs top-tier unless told otherwise. Q's job is mainly to dial
-  **down** for mechanical work (quota + latency) and keep Opus for hard reasoning
-  — the quality-first routing rule, made per-task.
-- **`--effort`** — `low` · `medium` · `high` · `xhigh` · `max` · `ultracode`.
-- **M records** `modelUsage` + `total_cost_usd` (from the JSON stream) next to
-  cost in the ledger → *model → cost → outcome*, to tune routing over time.
+Both are standard `claude` flags, so they can be per-task fields in the brief:
 
-## Observability / logging
+- **`--model`**: `sonnet`, `opus`, `haiku`, `fable`, `opusplan`, or full IDs
+  (`claude-opus-5`, …). Without a pinned model, a Max subscription uses Opus 5
+  and nothing routes automatically, so every task runs on the top model unless
+  told otherwise. Q's main job here is to choose a cheaper model for mechanical
+  work, to save quota and time, and keep Opus for hard reasoning. This applies
+  the quality-first routing rule per task.
+- **`--effort`**: `low`, `medium`, `high`, `xhigh`, `max`, `ultracode`.
+- **M records** `modelUsage` and `total_cost_usd` from the JSON stream alongside
+  cost in the ledger. Linking model, cost and outcome makes it possible to tune
+  the routing over time.
 
-Today the agent runs plain `-p`, which emits **only its final result** → silent
-mid-run. Switch to `-p --output-format stream-json --verbose` and **tee** it:
+## Observability and logging
 
-- **Live activity feed** in `007 logs <task>` (tool calls, file writes, test runs)
-  — needs a small formatter to render the dense JSON readably (raw tee to file +
-  pretty view).
-- Richer 007 lifecycle lines: agent started / finished rc=N / gate N passed /
-  M skipped / elapsed — the skeleton narrates itself.
+Today the agent runs with plain `-p`, which prints only its final result, so
+nothing is visible while it works. Switch to
+`-p --output-format stream-json --verbose` and copy the stream to a file:
 
-**One lever, four wins.** That single `--output-format stream-json` switch feeds:
-live logging · in-progress `progress.json` · per-task `total_cost_usd` for the
-ledger · `modelUsage` provenance. Logging, budget, cost, and model are the *same*
-change — not four.
+- A live activity feed in `007 logs <task>` (tool calls, file writes, test
+  runs). This needs a small formatter to make the JSON readable: write the raw
+  stream to a file and render a readable view from it.
+- Clearer lifecycle lines from 007 itself: agent started, agent finished with
+  its exit code, gate passed or failed, M skipped, time elapsed.
 
-## Policy as data — declare once, enforce everywhere (filed 2026-08-08)
+The `--output-format stream-json` switch is one change that provides live
+logging, the in-progress `progress.json`, per-task `total_cost_usd` for the
+ledger, and `modelUsage` for recording which model did the work. Logging,
+budget, cost and model tracking all come from the same change.
 
-Governance rules (e.g. "all DDL needs owner approval") currently live only as
-PROSE in the skills + memory — informative but **skippable**, since nothing but
-the LLM reads them. Format alone doesn't enforce; **structured data + a checker
-does.** Make rules a per-project declaration with **two consumers**:
+## Policy as data (filed 2026-08-08)
 
-- **`007.policy.yaml`** (per project; `007 init` prompts for it) — the single
-  source of truth:
+Governance rules such as "all DDL needs owner approval" currently exist only as
+prose in the skills and in memory. Only the model reads them, so they can be
+skipped. Writing them down more formally doesn't change that; a checker reading
+structured rules does. The plan is a per-project rule file with two consumers:
+
+- **`007.policy.yaml`** (per project; `007 init` asks for it), the single source
+  of truth:
   ```yaml
   rules:
     - id: ddl-owner-approval
@@ -125,29 +150,36 @@ does.** Make rules a per-project declaration with **two consumers**:
       on_match: needs-owner-approval   # open PR as draft + label; never auto-merge
       message: "All DDL requires explicit owner approval."
   ```
-- **Consumer 1 — the LLM:** render the policy into the field-protocol + operator
-  skill context (informs; prevents most violations).
-- **Consumer 2 — the machinery (M / hook / CI):** the *same* policy drives a
-  deterministic check — M scans the handoff diff for a rule's `detect` pattern
-  and, on match, opens the PR as **draft + labeled**, never auto-mergeable. This
-  layer does **not** depend on the LLM complying — the unskippable part.
+- **Consumer 1, the model:** include the policy in the field-protocol and
+  operator skill context. This informs the agent and prevents most violations.
+- **Consumer 2, the tooling (M, a hook, or CI):** the same file drives a
+  deterministic check. M scans the handoff diff for each rule's `detect`
+  pattern and, on a match, opens the PR as a labelled draft that can't be
+  merged automatically. This part doesn't depend on the model following
+  instructions, so it can't be skipped.
 
-Model: gefion's own TDD enforcement (pre-commit + PreToolUse hooks), not CLAUDE.md
-prose. First concrete rule: **DDL detection** — the capability firewall already
-blocks *prod* DDL; this covers *code-level* DDL slipping into a PR. Also add an
-`007 init` elicitation checklist ("what must never be auto-done? DDL / prod writes
-/ deletes / secrets / dep changes …"). Ties to the deferred **owner-review-gated
-auto-merge** rung.
+The model for this is gefion's own TDD enforcement, which uses pre-commit and
+PreToolUse hooks rather than instructions in CLAUDE.md. The first rule to build
+is DDL detection: the firewall already blocks DDL against production, and this
+would catch DDL in code reaching a PR. Also add a checklist to `007 init` that
+asks what must never be done automatically (DDL, production writes, deletes,
+secrets, dependency changes, and so on). This connects to the deferred step of
+auto-merging only after owner review.
 
-## Pre-existing hardening
+## Existing hardening work
 
-- **API-key auth-proxy** — the agent never holds the raw key (today it sits in
-  the container env; blast radius = API spend). A host-side proxy injects auth
-  per request; the container gets a loopback endpoint, never the secret.
+- **Auth proxy for the API key.** The agent should never hold the raw key. It is
+  currently passed into the container environment, so a leak would expose API
+  spend. A proxy on the host would add auth to each request, and the container
+  would only get a local endpoint, never the secret.
 
-## Extensible seams (all preserve fail-closed / no-keys / host-signs)
+## Extension points
 
-- image / setup / gate / egress / command are already config-driven (`007.conf`).
-- Additive, no substrate change: `+service sidecars`, `+run-args` (e.g. GPU),
-  `+pluggable outcome-handlers` (M is the git→PR one; others could file a report,
-  post to a queue, etc.).
+All of these keep the existing guarantees: fail-closed egress, no keys in the
+container, and signing on the host.
+
+- The image, setup, gate, egress and command are already set in `007.conf`.
+- Additions that don't change the core: service sidecars, extra `docker run`
+  arguments (for example a GPU), and pluggable outcome handlers. M is the
+  handler that turns a handoff into a git push and PR; others could file a
+  report or post to a queue.
