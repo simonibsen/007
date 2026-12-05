@@ -56,8 +56,21 @@ git -C /workspace config user.name  "007 field agent"
 # gate below then salvage it automatically (ship if green, skip if not).
 _at="${SANDBOX_AGENT_TIMEOUT:-1200}"
 set_phase "${SANDBOX_ADVISOR:-agent}"
-timeout -k 30 "$_at" "$@"
-AGENT_RC=$?
+_t0=$(date +%s)
+if [ "${SANDBOX_AGENT_JSON:-}" = 1 ]; then
+  # Headless run with --output-format json (#5): claude prints one JSON object at the
+  # end, carrying cost, turns and models for the outcome ledger. Keep it, and print
+  # its result text so the log reads as it did with plain -p.
+  timeout -k 30 "$_at" "$@" > /workspace/.agent/agent-result.json
+  AGENT_RC=$?
+  python3 -c 'import json,sys
+try: print(json.load(open(sys.argv[1])).get("result") or "")
+except Exception: sys.stdout.write(open(sys.argv[1], errors="replace").read())' /workspace/.agent/agent-result.json
+else
+  timeout -k 30 "$_at" "$@"
+  AGENT_RC=$?
+fi
+AGENT_SECONDS=$(( $(date +%s) - _t0 ))
 [ "$AGENT_RC" = 124 ] && echo "007: agent hit the ${_at}s wall-clock cap — salvaging its work-in-progress" >&2
 
 # Advisor mode (brief/review): the agent produced a document, not a diff — no
@@ -97,11 +110,12 @@ if [ -n "$(git -C /workspace status --porcelain)" ]; then
 fi
 
 # 4) gate + handoff marker (consumed by the host supervisor)
-GATE_OK=false
+GATE_OK=false; GATE_SECONDS=""
 if [ -n "${SANDBOX_TEST:-}" ]; then
   _gt="${SANDBOX_GATE_TIMEOUT:-900}"
   _gw="${SANDBOX_GATE_LOCK_WAIT:-1800}"
   set_phase gate
+  _g0=$(date +%s)
   echo "007: running gate (timeout ${_gt}s)…" >&2
   # Fleet-shared gate semaphore. /opt/venv is a volume shared across every worker,
   # so a flock there serializes the heavy test runs: N gates firing at once (each
@@ -115,6 +129,7 @@ if [ -n "${SANDBOX_TEST:-}" ]; then
     # -k 10: SIGKILL 10s after SIGTERM if the gate ignores the term. 124 = timed out.
     timeout -k 10 "$_gt" bash -c "$SANDBOX_TEST"
   ) 9>/opt/venv/.gate.lock || _rc=$?
+  GATE_SECONDS=$(( $(date +%s) - _g0 ))
   if [ "$_rc" = 0 ]; then GATE_OK=true
   elif [ "$_rc" = 124 ]; then echo "007: gate TIMED OUT after ${_gt}s — failing closed" >&2; fi
 else
@@ -144,13 +159,26 @@ CUT_BY=""; [ "$AGENT_RC" = 124 ] && CUT_BY="agent-timeout"
 STATUS="ready"; [ -n "$CUT_BY" ] && STATUS="salvaged"
 # Write to a temp file then atomically rename, so M never reads a partial marker.
 python3 - "$BRANCH" "$GATE_OK" "$AGENT_RC" "$SUMMARY" "$PHASE" "$CUT_BY" "$STATUS" \
-    "$REVERT_RESULT" "$REVERT_DETAIL" > /workspace/.agent/handoff.json.tmp <<'PY'
+    "$REVERT_RESULT" "$REVERT_DETAIL" "$AGENT_SECONDS" "$GATE_SECONDS" "${SANDBOX_EFFORT:-}" \
+    > /workspace/.agent/handoff.json.tmp <<'PY'
 import json,sys
-b,ok,rc,summ,phase,cut,status,rvr,rvd=sys.argv[1:10]
+b,ok,rc,summ,phase,cut,status,rvr,rvd,asec,gsec,effort=sys.argv[1:13]
 d={"status":status,"branch":b,"tests_passed":ok=="true","agent_exit":int(rc),"summary":summ}
 if phase: d["phase"]=phase
 if cut:   d["cut_by"]=cut
 if rvr:   d["revert_check"]={"result":rvr,"detail":rvd}
+# Timings and usage for M's outcome ledger (#5). Usage comes from claude's JSON result
+# when the run was headless; every field is optional, since its shape varies by version.
+d["agent_seconds"]=int(asec)
+if gsec: d["gate_seconds"]=int(gsec)
+if effort: d["effort"]=effort
+try:
+    r=json.load(open("/workspace/.agent/agent-result.json"))
+    u={k:r[k] for k in ("total_cost_usd","num_turns","duration_ms","is_error") if k in r}
+    if isinstance(r.get("modelUsage"),dict): u["models"]=sorted(r["modelUsage"])
+    if u: d["usage"]=u
+except Exception:
+    pass
 print(json.dumps(d))
 PY
 mv -f /workspace/.agent/handoff.json.tmp /workspace/.agent/handoff.json

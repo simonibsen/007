@@ -187,6 +187,26 @@ $prov"
   return 0
 }
 
+# Append one line to the repo's outcome ledger (#5) for a handoff M has finished with:
+# the handoff's own fields (gate, phase, revert check, timings, usage) plus the
+# outcome, PR, review verdict and brief. M is the ledger's only writer, so appends
+# don't race; `007 ledger` reads it. Only terminal outcomes are recorded: a handoff M
+# leaves in place to retry (a failed rebase) would otherwise be counted every sweep.
+ledger_append() {
+  local clone="$1" hj="$2" outcome="$3" pr="${4:-}"
+  jq -c --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg task "$(basename "$clone")" \
+        --arg outcome "$outcome" --arg pr "$pr" --arg verdict "$(read_verdict "$clone")" \
+        --arg brief "$(head -c 4000 "$clone/.agent/brief.md" 2>/dev/null)" '
+      (.summary // "" | split("\n")[0]) as $lead
+      | del(.summary)
+      + {ts: $ts, task: $task, outcome: $outcome, brief: $brief}
+      + (if $lead != "" then {summary_lead: $lead} else {} end)
+      + (if $pr != "" then {pr: $pr} else {} end)
+      + (if $verdict != "" then {review: $verdict} else {} end)' <<<"$hj" \
+    >> "$(dirname "$clone")/ledger.jsonl" 2>/dev/null \
+    || echo "[ledger] could not record $(basename "$clone")"
+}
+
 # True when the worktree HEAD is just the base — nothing of the agent's replayed onto
 # it. Force-pushing that state wipes the branch, so it is never shippable, whatever
 # produced it (#25). Separate function so tests/run.sh can exercise it directly.
@@ -274,7 +294,7 @@ process() {
     # finished run isn't mistaken for a broken one. (Ship still requires a green gate.)
     local why="gate not green"; [ -n "$cut" ] && why="$why (cut by $cut)"
     [ -n "$phase" ] && why="$why — agent reached phase=$phase; 007 shell ${branch##*/} to inspect/re-gate"
-    echo "[skip] $branch — $why"; mv "$hf" "$hf.skipped"; return
+    echo "[skip] $branch — $why"; ledger_append "$clone" "$hj" skipped-gate; mv "$hf" "$hf.skipped"; return
   fi
   echo "[handoff] $branch — re-signing + pushing"
   # Independent review — default ON (SANDBOX_REVIEW=0 hands it back to you to review the
@@ -330,7 +350,9 @@ process() {
     git -C "$MAIN" worktree remove -f "$wt" >/dev/null 2>&1 || rm -rf "$wt"
     return
   fi
+  local _outcome="push-failed" _prurl=""
   if git -C "$MAIN" push -q origin "${head}:refs/heads/${branch}" --force-with-lease 2>/dev/null; then
+    _outcome="shipped"
     echo "[pushed] $branch @ ${head:0:9}"
     # `gh pr create` opens the PR as the account gh is authenticated to, which is
     # independent of the git identity that signed the commits above. On a repo
@@ -339,6 +361,7 @@ process() {
     if [ "${SANDBOX_PR:-1}" = 0 ]; then
       echo "[pr] SANDBOX_PR=0 — signed push done, not opening a PR"
       git -C "$MAIN" worktree remove -f "$wt" >/dev/null 2>&1 || rm -rf "$wt"
+      ledger_append "$clone" "$hj" "$_outcome"
       mv "$hf" "$hf.done"
       return
     fi
@@ -361,7 +384,7 @@ process() {
           if _out="$(cd "$MAIN" && gh pr create $_draft --head "$branch" --base "$BASE" \
                        --title "$_title" --body "$_body" 2>&1)"; then
             _d=""; [ -n "$_draft" ] && _d=" (DRAFT — $_why)"
-            echo "[pr] opened $branch -> $_out$_d"
+            echo "[pr] opened $branch -> $_out$_d"; _prurl="$_out"
           else
             case "$_out" in
               *"already exists"*)
@@ -370,6 +393,7 @@ process() {
                 # we now have a Conventional title and the PR's isn't one, so a human's manual
                 # retitle is never clobbered.
                 ( cd "$MAIN" && gh pr edit "$branch" --body "$_body" >/dev/null 2>&1 )
+                _prurl="$(cd "$MAIN" && gh pr view "$branch" --json url -q .url 2>/dev/null)"
                 if is_conventional "$_title" && ! is_conventional "$_cur"; then
                   ( cd "$MAIN" && gh pr edit "$branch" --title "$_title" >/dev/null 2>&1 )
                 fi
@@ -388,6 +412,7 @@ process() {
     esac
   else echo "[err] push failed $branch"; fi
   git -C "$MAIN" worktree remove -f "$wt" >/dev/null 2>&1 || rm -rf "$wt"
+  ledger_append "$clone" "$hj" "$_outcome" "$_prurl"
   mv "$hf" "$hf.done"
 }
 scan() { for c in "$SANDBOX_HOME/$REPO_NAME"/*; do [ -f "$c/.agent/handoff.json" ] && process "$c"; done; return 0; }
