@@ -13,3 +13,14 @@ lifecycle_label() {
   case "$t" in ''|*[!0-9]*) printf '%s' "$ph"; return 0 ;; esac
   printf '%s (%dm)' "$ph" $(( (now - t) / 60 ))
 }
+
+# The last breadcrumb in .agent/progress as "<phase>" or "<phase> +HH:MM". Lines are
+# "<phase>: <note>", optionally prefixed by the "+HH:MM " offset `crumb` writes (#30).
+# The entrypoint parses the phase the same way; keep the two in step.
+last_crumb() {
+  awk 'NF{ l=$0; o=""
+           if (match(l, /^[ \t]*\+[0-9]+:[0-9]+[ \t]+/)) { o=substr(l, RSTART, RLENGTH); l=substr(l, RLENGTH+1) }
+           split(l, a, ":"); p=a[1] }
+       END{ gsub(/^[ \t]+|[ \t]+$/, "", p); gsub(/[ \t]/, "", o)
+            if (p != "") printf "%s%s", p, (o != "" ? " " o : "") }' "$1" 2>/dev/null || true
+}
