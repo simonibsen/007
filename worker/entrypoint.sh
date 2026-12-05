@@ -6,6 +6,18 @@
 #   4. run the gate (SANDBOX_TEST) and write the handoff marker for the supervisor
 set -uo pipefail
 
+# Record where the container is in its lifecycle (#32), so `007 status` can tell the
+# agent working from the gate running, and a cut-off run still shows the stage it died
+# in after the container is gone. Entrypoint-written, unlike the agent's own
+# .agent/progress breadcrumbs. "<phase> <epoch>", renamed into place so a reader never
+# sees a partial line.
+mkdir -p /workspace/.agent
+set_phase() {
+  printf '%s %s\n' "$1" "$(date +%s)" > /workspace/.agent/phase.tmp \
+    && mv -f /workspace/.agent/phase.tmp /workspace/.agent/phase
+}
+set_phase setup
+
 # Pass allowlist as ARGS (sudo strips env). Fail-CLOSED: if the firewall can't be
 # applied, refuse to run the agent rather than run it with open egress.
 if ! sudo /usr/local/bin/init-firewall.sh \
@@ -26,7 +38,6 @@ if [ -z "${SANDBOX_ADVISOR:-}" ] && [ -n "${SANDBOX_SETUP:-}" ] && [ ! -e /opt/v
 fi
 [ -x /opt/venv/bin/python ] && export PATH="/opt/venv/bin:${PATH}"
 export PYTHONPATH="/workspace/src${PYTHONPATH:+:${PYTHONPATH}}"   # live clone source wins
-mkdir -p /workspace/.agent
 
 # Trust the bind-mounted clone regardless of host<->container UID mapping (colima
 # presents host files under a UID that need not match the container user; git's
@@ -42,6 +53,7 @@ git -C /workspace config user.name  "007 field agent"
 # agent is killed but its work-in-progress stays in the tree — the auto-commit +
 # gate below then salvage it automatically (ship if green, skip if not).
 _at="${SANDBOX_AGENT_TIMEOUT:-1200}"
+set_phase "${SANDBOX_ADVISOR:-agent}"
 timeout -k 30 "$_at" "$@"
 AGENT_RC=$?
 [ "$AGENT_RC" = 124 ] && echo "007: agent hit the ${_at}s wall-clock cap — salvaging its work-in-progress" >&2
@@ -49,6 +61,7 @@ AGENT_RC=$?
 # Advisor mode (brief/review): the agent produced a document, not a diff — no
 # questions / commit / gate / handoff. Its output is .agent/<mode>.md for the operator.
 if [ -n "${SANDBOX_ADVISOR:-}" ]; then
+  set_phase "$SANDBOX_ADVISOR-done"
   echo "007: advisor ($SANDBOX_ADVISOR) done (rc=$AGENT_RC) — see .agent/$SANDBOX_ADVISOR.md" >&2
   exit 0
 fi
@@ -65,6 +78,7 @@ b,rc,q=sys.argv[1],sys.argv[2],sys.argv[3]
 print(json.dumps({"status":"needs_input","branch":b,"agent_exit":int(rc),"questions":q}))
 PY
   mv -f /workspace/.agent/handoff.json.tmp /workspace/.agent/handoff.json
+  set_phase needs_input
   echo "007: NEEDS INPUT — agent asked a question (branch=$_b). Answer: 007 answer ${_b#work/}" >&2
   exit 0
 fi
@@ -85,6 +99,7 @@ GATE_OK=false
 if [ -n "${SANDBOX_TEST:-}" ]; then
   _gt="${SANDBOX_GATE_TIMEOUT:-900}"
   _gw="${SANDBOX_GATE_LOCK_WAIT:-1800}"
+  set_phase gate
   echo "007: running gate (timeout ${_gt}s)…" >&2
   # Fleet-shared gate semaphore. /opt/venv is a volume shared across every worker,
   # so a flock there serializes the heavy test runs: N gates firing at once (each
@@ -123,4 +138,5 @@ if cut:   d["cut_by"]=cut
 print(json.dumps(d))
 PY
 mv -f /workspace/.agent/handoff.json.tmp /workspace/.agent/handoff.json
+set_phase handoff
 echo "007: handoff written (branch=$BRANCH status=$STATUS tests_passed=$GATE_OK${PHASE:+ phase=$PHASE})" >&2
