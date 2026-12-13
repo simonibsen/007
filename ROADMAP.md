@@ -145,15 +145,6 @@ The proxy has run on colima. The address it listens on differs by docker setup
 (loopback on colima and Docker Desktop, the bridge address on native Linux), so
 making it the default needs it proven on those, or the address detected.
 
-### Project-side work
-
-- **Template databases** ([#9](https://github.com/simonibsen/007/issues/9)): 007
-  builds the template; each project's test setup still has to create its
-  databases from it, and check that its extensions survive the copy.
-- **Gate speed on a Mac** ([#17](https://github.com/simonibsen/007/issues/17)):
-  mostly the VM's CPU and memory, which the README covers; the operator's
-  machine, not 007.
-
 ## Extension points
 
 All of these keep the existing guarantees: fail-closed egress, no keys in the
